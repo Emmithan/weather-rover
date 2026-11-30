@@ -7,6 +7,7 @@ local Rover = require(script.Rover)
 local Sites = require(script.Sites)
 local Storm = require(script.Storm)
 local Hull = require(script.Hull)
+local Recovery = require(script.Recovery)
 
 -- Channel the server uses to tell players about new readings
 local readingEvent = Instance.new("RemoteEvent")
@@ -29,6 +30,7 @@ local function spawnRover()
 	local x, z = 0, -10
 	local rover = Rover.spawn(CFrame.new(x, World.heightAt(x, z) + 6, z))
 	Storm.affect(rover)
+    Recovery.attach(rover)
 
 	Hull.attach(rover, function(driver)
 		task.delay(Hull.RESPAWN_DELAY, function()
