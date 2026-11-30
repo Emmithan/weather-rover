@@ -9,10 +9,10 @@ local MOVING_TURN_SPEED = 8 -- how hard you can steer while driving
 local PIVOT_SPEED = 10 -- how fast you spin when parked
 
 -- Traction and hill climbing
-local WHEEL_GRIP = 2 -- wheel friction (2 is the maximum Roblox allows)
-local CLIMB_START_ANGLE = math.rad(12) -- tilt where the rover starts slowing down
-local CLIMB_FULL_ANGLE = math.rad(40) -- tilt where it reaches its slowest crawl
-local CLIMB_MIN_SPEED = 0.4 -- fraction of normal speed left at the steepest angle
+local WHEEL_GRIP = 1.2 -- lower = smoother turns, higher = better climbing
+local CLIMB_START_ANGLE = math.rad(15) -- slope where the rover starts slowing down
+local CLIMB_FULL_ANGLE = math.rad(40) -- slope where it reaches its slowest crawl
+local CLIMB_MIN_SPEED = 0.6 -- fraction of forward speed left at the steepest slope
 
 local WHEELS = {
 	{ name = "FrontLeft", offset = Vector3.new(-3.6, 0, -3), side = "left" },
@@ -81,9 +81,10 @@ function Rover.spawn(spawnCFrame: CFrame): Model
 		table.insert(motors[info.side], motor)
 	end
 
-	-- Drive control: runs every frame on the server
+		-- Drive control: runs every frame on the server
 	local smoothThrottle = 0
 	local smoothSteer = 0
+	local smoothPitch = 0
 	local gear = 1 -- 1 = full speed, lower = crawling on steep ground
 
 	local connection = RunService.Heartbeat:Connect(function(dt)
@@ -92,24 +93,25 @@ function Rover.spawn(spawnCFrame: CFrame): Model
 		smoothThrottle = smoothThrottle + (seat.ThrottleFloat - smoothThrottle) * blend
 		smoothSteer = smoothSteer + (seat.SteerFloat - smoothSteer) * blend
 
-		-- Crawler gear: measure how far the rover is tilted from level
-		local tilt = math.acos(math.clamp(chassis.CFrame.UpVector.Y, -1, 1))
-		local steepness = math.clamp((tilt - CLIMB_START_ANGLE) / (CLIMB_FULL_ANGLE - CLIMB_START_ANGLE), 0, 1)
-		local targetGear = 1 - steepness * (1 - CLIMB_MIN_SPEED)
-		-- Shift gradually so bumps don't cause sudden speed changes
-		gear = gear + (targetGear - gear) * math.min(dt * 3, 1)
+		-- Slope along the direction of travel only (ignores sideways roll and small bumps)
+		local pitch = math.abs(math.asin(math.clamp(chassis.CFrame.LookVector.Y, -1, 1)))
+		smoothPitch = smoothPitch + (pitch - smoothPitch) * math.min(dt * 2, 1)
 
-		-- Straight-line speed stays constant no matter how much you steer
-		local forward = smoothThrottle * CRUISE_SPEED
+		local steepness = math.clamp((smoothPitch - CLIMB_START_ANGLE) / (CLIMB_FULL_ANGLE - CLIMB_START_ANGLE), 0, 1)
+		local targetGear = 1 - steepness * (1 - CLIMB_MIN_SPEED)
+		gear = gear + (targetGear - gear) * math.min(dt * 2, 1)
+
+		-- The gear only limits forward speed, so turning always stays responsive
+		local forward = smoothThrottle * CRUISE_SPEED * gear
 
 		-- Turn rate is strong when parked, gentler when moving
 		local moving = math.clamp(math.abs(smoothThrottle), 0, 1)
 		local turnRate = PIVOT_SPEED + (MOVING_TURN_SPEED - PIVOT_SPEED) * moving
 		local turn = smoothSteer * turnRate
 
-		-- Outside wheels speed up while inside wheels slow down, then apply the gear
-		local leftSpeed = math.clamp(forward + turn, -MAX_SPEED, MAX_SPEED) * gear
-		local rightSpeed = math.clamp(forward - turn, -MAX_SPEED, MAX_SPEED) * gear
+		-- Outside wheels speed up while inside wheels slow down
+		local leftSpeed = math.clamp(forward + turn, -MAX_SPEED, MAX_SPEED)
+		local rightSpeed = math.clamp(forward - turn, -MAX_SPEED, MAX_SPEED)
 
 		for _, motor in motors.left do
 			motor.AngularVelocity = -leftSpeed
