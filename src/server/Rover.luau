@@ -3,7 +3,7 @@ local RunService = game:GetService("RunService")
 local Rover = {}
 
 local WHEEL_RADIUS = 1.5
-local MAX_SPEED = 12 -- wheel rotation speed in radians per second
+local MAX_SPEED = 15 -- wheel rotation speed in radians per second
 
 local WHEELS = {
 	{ name = "FrontLeft", offset = Vector3.new(-3.6, 0, -3), side = "left" },
