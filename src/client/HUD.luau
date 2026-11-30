@@ -4,6 +4,18 @@ local TweenService = game:GetService("TweenService")
 
 local HUD = {}
 
+local CONDITION_TEXT = {
+	settled = "settled weather",
+	unsettled = "unsettled weather",
+	storm = "STORM CONDITIONS",
+}
+
+local CONDITION_COLOR = {
+	settled = Color3.fromRGB(0, 220, 255),
+	unsettled = Color3.fromRGB(255, 190, 60),
+	storm = Color3.fromRGB(255, 90, 80),
+}
+
 local function makeLabel(parent: Instance, text: string, position: UDim2, size: number, color: Color3): TextLabel
 	local label = Instance.new("TextLabel")
 	label.BackgroundTransparency = 1
@@ -52,36 +64,41 @@ function HUD.start()
 	local toast = Instance.new("TextLabel")
 	toast.AnchorPoint = Vector2.new(0.5, 0)
 	toast.Position = UDim2.new(0.5, 0, 0, 40)
-	toast.Size = UDim2.fromOffset(420, 40)
+	toast.Size = UDim2.fromOffset(520, 40)
 	toast.BackgroundTransparency = 1
 	toast.Font = Enum.Font.GothamBold
 	toast.TextSize = 24
 	toast.TextColor3 = Color3.fromRGB(0, 220, 255)
-	toast.TextStrokeTransparency = 0.5
 	toast.TextTransparency = 1
 	toast.TextStrokeTransparency = 1
 	toast.Parent = gui
 
 	local toastId = 0
 
-	readingEvent.OnClientEvent:Connect(function(siteId, temperature, altitude, collected, siteTotal)
-		countLabel.Text = string.format("Sites surveyed: %d / %d", collected, siteTotal)
-		readingLabel.Text = string.format("Last reading: %.1f °C at %d studs", temperature, altitude)
+	readingEvent.OnClientEvent:Connect(function(reading)
+		countLabel.Text = string.format("Sites surveyed: %d / %d", reading.collected, reading.total)
+		readingLabel.Text = string.format(
+			"%.1f °C  |  %.1f hPa  |  %.1f m/s",
+			reading.temperature,
+			reading.pressure,
+			reading.wind
+		)
 
 		-- Show the pop-up, then fade it out
 		toastId += 1
 		local thisToast = toastId
-		toast.Text = string.format("Reading logged: %.1f °C", temperature)
+		toast.Text = "Reading logged - " .. CONDITION_TEXT[reading.conditions]
+		toast.TextColor3 = CONDITION_COLOR[reading.conditions]
 		toast.TextTransparency = 0
 		toast.TextStrokeTransparency = 0.5
-		task.delay(2.5, function()
+		task.delay(3, function()
 			if thisToast == toastId then
 				TweenService:Create(toast, TweenInfo.new(0.8), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
 			end
 		end)
 
 		-- Turn the beacon gray, but only on your screen
-		local beacon = sitesFolder:FindFirstChild("Site_" .. siteId)
+		local beacon = sitesFolder:FindFirstChild("Site_" .. reading.siteId)
 		if beacon then
 			beacon.Color = Color3.fromRGB(110, 110, 110)
 			local glow = beacon:FindFirstChildOfClass("PointLight")

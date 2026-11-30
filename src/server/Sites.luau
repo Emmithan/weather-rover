@@ -4,8 +4,33 @@ local Lighting = game:GetService("Lighting")
 
 local World = require(script.Parent.World)
 local Weather = require(ReplicatedStorage.Shared.Weather)
+local StormInfo = require(ReplicatedStorage.Shared.StormInfo)
 
 local Sites = {}
+
+-- Takes a full set of instrument readings at a spot on the map
+local function measure(position: Vector3)
+	local storm = StormInfo.get()
+	local exposure = StormInfo.intensityAt(position, storm)
+	local wide = { center = storm.center, intensity = storm.intensity, radius = storm.radius * 3 }
+	local nearby = StormInfo.intensityAt(position, wide)
+	local brewing = ReplicatedStorage:GetAttribute("StormBrewing") or 0
+
+	local conditions = "settled"
+	if exposure > 0.25 then
+		conditions = "storm"
+	elseif nearby > 0.1 or brewing > 0.3 then
+		conditions = "unsettled"
+	end
+
+	return {
+		temperature = Weather.temperatureAt(position.Y, Lighting.ClockTime),
+		pressure = Weather.pressure(brewing, nearby),
+		wind = Weather.windSpeed(position.Y, exposure),
+		altitude = position.Y,
+		conditions = conditions,
+	}
+end
 
 local SITE_COUNT = 12
 local COLLECT_RADIUS = 14 -- how close the rover must be, in studs
@@ -94,8 +119,11 @@ function Sites.start(readingEvent: RemoteEvent)
 							data.ids[site.id] = true
 							data.count += 1
 
-							local temperature = Weather.temperatureAt(site.position.Y, Lighting.ClockTime)
-							readingEvent:FireClient(player, site.id, temperature, site.position.Y, data.count, #sites)
+							local reading = measure(site.position)
+							reading.siteId = site.id
+							reading.collected = data.count
+							reading.total = #sites
+							readingEvent:FireClient(player, reading)
 						end
 					end
 				end
