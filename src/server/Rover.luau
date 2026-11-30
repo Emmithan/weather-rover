@@ -8,6 +8,12 @@ local CRUISE_SPEED = 16 -- wheel speed at full throttle in a straight line
 local MOVING_TURN_SPEED = 8 -- how hard you can steer while driving
 local PIVOT_SPEED = 10 -- how fast you spin when parked
 
+-- Traction and hill climbing
+local WHEEL_GRIP = 2 -- wheel friction (2 is the maximum Roblox allows)
+local CLIMB_START_ANGLE = math.rad(12) -- tilt where the rover starts slowing down
+local CLIMB_FULL_ANGLE = math.rad(40) -- tilt where it reaches its slowest crawl
+local CLIMB_MIN_SPEED = 0.4 -- fraction of normal speed left at the steepest angle
+
 local WHEELS = {
 	{ name = "FrontLeft", offset = Vector3.new(-3.6, 0, -3), side = "left" },
 	{ name = "BackLeft", offset = Vector3.new(-3.6, 0, 3), side = "left" },
@@ -49,7 +55,7 @@ function Rover.spawn(spawnCFrame: CFrame): Model
 		wheel.Shape = Enum.PartType.Cylinder
 		wheel.Size = Vector3.new(1, WHEEL_RADIUS * 2, WHEEL_RADIUS * 2)
 		wheel.Color = Color3.fromRGB(40, 40, 40)
-		wheel.CustomPhysicalProperties = PhysicalProperties.new(1, 1, 0, 1, 1)
+		wheel.CustomPhysicalProperties = PhysicalProperties.new(1, WHEEL_GRIP, 0, 100, 1)
 		wheel.CFrame = spawnCFrame * CFrame.new(info.offset)
 		wheel.Parent = model
 
@@ -75,15 +81,23 @@ function Rover.spawn(spawnCFrame: CFrame): Model
 		table.insert(motors[info.side], motor)
 	end
 
--- Drive control: runs every frame on the server
+	-- Drive control: runs every frame on the server
 	local smoothThrottle = 0
 	local smoothSteer = 0
+	local gear = 1 -- 1 = full speed, lower = crawling on steep ground
 
 	local connection = RunService.Heartbeat:Connect(function(dt)
 		-- Ease inputs in and out so the rover feels weighty, not twitchy
 		local blend = math.min(dt * 6, 1)
 		smoothThrottle = smoothThrottle + (seat.ThrottleFloat - smoothThrottle) * blend
 		smoothSteer = smoothSteer + (seat.SteerFloat - smoothSteer) * blend
+
+		-- Crawler gear: measure how far the rover is tilted from level
+		local tilt = math.acos(math.clamp(chassis.CFrame.UpVector.Y, -1, 1))
+		local steepness = math.clamp((tilt - CLIMB_START_ANGLE) / (CLIMB_FULL_ANGLE - CLIMB_START_ANGLE), 0, 1)
+		local targetGear = 1 - steepness * (1 - CLIMB_MIN_SPEED)
+		-- Shift gradually so bumps don't cause sudden speed changes
+		gear = gear + (targetGear - gear) * math.min(dt * 3, 1)
 
 		-- Straight-line speed stays constant no matter how much you steer
 		local forward = smoothThrottle * CRUISE_SPEED
@@ -93,9 +107,9 @@ function Rover.spawn(spawnCFrame: CFrame): Model
 		local turnRate = PIVOT_SPEED + (MOVING_TURN_SPEED - PIVOT_SPEED) * moving
 		local turn = smoothSteer * turnRate
 
-		-- Outside wheels speed up while inside wheels slow down
-		local leftSpeed = math.clamp(forward + turn, -MAX_SPEED, MAX_SPEED)
-		local rightSpeed = math.clamp(forward - turn, -MAX_SPEED, MAX_SPEED)
+		-- Outside wheels speed up while inside wheels slow down, then apply the gear
+		local leftSpeed = math.clamp(forward + turn, -MAX_SPEED, MAX_SPEED) * gear
+		local rightSpeed = math.clamp(forward - turn, -MAX_SPEED, MAX_SPEED) * gear
 
 		for _, motor in motors.left do
 			motor.AngularVelocity = -leftSpeed
