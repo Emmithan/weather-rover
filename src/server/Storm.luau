@@ -6,6 +6,9 @@ local World = require(script.Parent.World)
 
 local Storm = {}
 
+-- Fires with the ground position of every lightning strike (other server scripts can listen)
+Storm.Struck = Instance.new("BindableEvent")
+
 -- Storm behavior (times are in seconds)
 local RADIUS = 240 -- how wide the storm is
 local SPEED = 5 -- how fast it drifts, in studs per second
@@ -109,7 +112,9 @@ function Storm.start()
 				local distance = RADIUS * 0.8 * math.sqrt(rng:NextNumber())
 				local x = position.X + math.cos(angle) * distance
 				local z = position.Z + math.sin(angle) * distance
-				strikeEvent:FireAllClients(Vector3.new(x, World.heightAt(x, z), z))
+				local strikePosition = Vector3.new(x, World.heightAt(x, z), z)
+				strikeEvent:FireAllClients(strikePosition)
+				Storm.Struck:Fire(strikePosition)
 			end
 		end
 

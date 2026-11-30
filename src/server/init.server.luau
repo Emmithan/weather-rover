@@ -6,6 +6,7 @@ local World = require(script.World)
 local Rover = require(script.Rover)
 local Sites = require(script.Sites)
 local Storm = require(script.Storm)
+local Hull = require(script.Hull)
 
 -- Channel the server uses to tell players about new readings
 local readingEvent = Instance.new("RemoteEvent")
@@ -23,6 +24,20 @@ Sites.create()
 Sites.start(readingEvent)
 Storm.start()
 
-local roverX, roverZ = 0, -10
-local rover = Rover.spawn(CFrame.new(roverX, World.heightAt(roverX, roverZ) + 6, roverZ))
-Storm.affect(rover)
+-- Builds a rover at the start point. If it's destroyed, a new one (and the driver) respawn.
+local function spawnRover()
+	local x, z = 0, -10
+	local rover = Rover.spawn(CFrame.new(x, World.heightAt(x, z) + 6, z))
+	Storm.affect(rover)
+
+	Hull.attach(rover, function(driver)
+		task.delay(Hull.RESPAWN_DELAY, function()
+			spawnRover()
+			if driver and driver.Parent then
+				driver:LoadCharacter()
+			end
+		end)
+	end)
+end
+
+spawnRover()
