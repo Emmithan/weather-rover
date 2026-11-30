@@ -7,7 +7,7 @@ local TweenService = game:GetService("TweenService")
 local LightningFX = {}
 
 -- Paste a thunder sound ID here (see the notes below the code). Leave it empty for silent lightning.
-local THUNDER_SOUND_ID = ""
+local THUNDER_SOUND_ID = "rbxassetid://111768657135706"
 
 local BOLT_TOP = 155 -- bolts start at the cloud base
 local SOUND_SPEED = 300 -- studs per second, so thunder trails the flash
