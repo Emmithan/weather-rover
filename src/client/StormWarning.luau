@@ -1,0 +1,126 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local StormInfo = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("StormInfo"))
+
+local StormWarning = {}
+
+local COMPASS = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" }
+local CALM = Color3.fromRGB(120, 220, 150)
+local WATCH = Color3.fromRGB(255, 190, 60)
+local DANGER = Color3.fromRGB(255, 90, 80)
+
+-- Compass direction from one point to another (north is toward -Z, east is +X)
+local function compass(from: Vector3, to: Vector3): string
+	local offset = to - from
+	local angle = math.atan2(offset.X, -offset.Z)
+	if angle < 0 then
+		angle = angle + math.pi * 2
+	end
+	local index = math.floor(angle / (math.pi * 2) * 8 + 0.5) % 8 + 1
+	return COMPASS[index]
+end
+
+local function makeLabel(parent: Instance, text: string, y: number, size: number, color: Color3): TextLabel
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Position = UDim2.fromOffset(12, y)
+	label.Size = UDim2.new(1, -24, 0, size + 4)
+	label.Font = Enum.Font.GothamMedium
+	label.TextSize = size
+	label.TextColor3 = color
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.Text = text
+	label.Parent = parent
+	return label
+end
+
+function StormWarning.start()
+	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+	local camera = workspace.CurrentCamera
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "StormWarning"
+	gui.ResetOnSpawn = false
+	gui.Parent = playerGui
+
+	local panel = Instance.new("Frame")
+	panel.AnchorPoint = Vector2.new(1, 1)
+	panel.Position = UDim2.new(1, -16, 1, -16)
+	panel.Size = UDim2.fromOffset(300, 104)
+	panel.BackgroundColor3 = Color3.fromRGB(15, 20, 28)
+	panel.BackgroundTransparency = 0.2
+	panel.BorderSizePixel = 0
+	panel.Parent = gui
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = panel
+
+	makeLabel(panel, "WEATHER WATCH", 8, 13, Color3.fromRGB(0, 220, 255))
+	local statusLabel = makeLabel(panel, "Clear skies", 28, 20, CALM)
+	local detailLabel = makeLabel(panel, "No storm activity", 56, 14, Color3.fromRGB(180, 190, 200))
+
+	-- Bar showing how hard the storm is hitting you right now
+	local barBack = Instance.new("Frame")
+	barBack.Position = UDim2.fromOffset(12, 84)
+	barBack.Size = UDim2.new(1, -24, 0, 8)
+	barBack.BackgroundColor3 = Color3.fromRGB(40, 48, 60)
+	barBack.BorderSizePixel = 0
+	barBack.Parent = panel
+
+	local barFill = Instance.new("Frame")
+	barFill.Size = UDim2.fromScale(0, 1)
+	barFill.BackgroundColor3 = CALM
+	barFill.BorderSizePixel = 0
+	barFill.Parent = barBack
+
+	RunService.RenderStepped:Connect(function()
+		local storm = StormInfo.get()
+		local position = camera.CFrame.Position
+		local exposure = StormInfo.intensityAt(position, storm)
+		barFill.Size = UDim2.fromScale(exposure, 1)
+
+		if storm.phase == "calm" then
+			statusLabel.Text = "Clear skies"
+			statusLabel.TextColor3 = CALM
+			detailLabel.Text = "No storm activity"
+			barFill.BackgroundColor3 = CALM
+			return
+		end
+
+		local toStorm = Vector3.new(storm.center.X - position.X, 0, storm.center.Z - position.Z)
+		local edge = toStorm.Magnitude - storm.radius
+		local closing = 0
+		if toStorm.Magnitude > 1 then
+			closing = storm.direction:Dot(-toStorm.Unit)
+		end
+
+		local status, color
+		if exposure > 0.25 then
+			status, color = "IN THE STORM", DANGER
+		elseif edge <= 0 then
+			status, color = "STORM EDGE", DANGER
+		elseif storm.phase == "forming" then
+			status, color = "STORM FORMING", WATCH
+		elseif storm.phase == "fading" then
+			status, color = "STORM WEAKENING", WATCH
+		else
+			status, color = "STORM ACTIVE", WATCH
+		end
+
+		statusLabel.Text = status
+		statusLabel.TextColor3 = color
+		barFill.BackgroundColor3 = color
+
+		if edge > 0 then
+			local trend = if closing > 0.2 then "approaching" else "moving away"
+			detailLabel.Text = string.format("Edge %d studs %s - %s", math.floor(edge), compass(position, storm.center), trend)
+		else
+			detailLabel.Text = "Drive out of the storm"
+		end
+	end)
+end
+
+return StormWarning

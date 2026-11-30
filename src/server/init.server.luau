@@ -5,6 +5,7 @@ local Lighting = game:GetService("Lighting")
 local World = require(script.World)
 local Rover = require(script.Rover)
 local Sites = require(script.Sites)
+local Storm = require(script.Storm)
 
 -- Channel the server uses to tell players about new readings
 local readingEvent = Instance.new("RemoteEvent")
@@ -20,6 +21,8 @@ end)
 World.generate()
 Sites.create()
 Sites.start(readingEvent)
+Storm.start()
 
 local roverX, roverZ = 0, -10
-Rover.spawn(CFrame.new(roverX, World.heightAt(roverX, roverZ) + 6, roverZ))
+local rover = Rover.spawn(CFrame.new(roverX, World.heightAt(roverX, roverZ) + 6, roverZ))
+Storm.affect(rover)
