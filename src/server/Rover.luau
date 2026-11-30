@@ -77,8 +77,15 @@ function Rover.spawn(spawnCFrame: CFrame): Model
 		local throttle = seat.ThrottleFloat
 		local steer = seat.SteerFloat
 
-		local leftPower = math.clamp(throttle + steer, -1, 1)
-		local rightPower = math.clamp(throttle - steer, -1, 1)
+		-- Turn gently while driving, pivot sharply when stationary
+		local turnStrength = if math.abs(throttle) > 0.1 then 0.5 else 1
+		local leftPower = throttle + steer * turnStrength
+		local rightPower = throttle - steer * turnStrength
+
+		-- Scale both sides down together so the outer wheels stay at full speed
+		local biggest = math.max(math.abs(leftPower), math.abs(rightPower), 1)
+		leftPower /= biggest
+		rightPower /= biggest
 
 		for _, motor in motors.left do
 			motor.AngularVelocity = -leftPower * MAX_SPEED
