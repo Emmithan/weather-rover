@@ -102,7 +102,7 @@ function Shop.start()
 		Font = Enum.Font.Gotham,
 		TextSize = 12,
 		TextColor3 = Color3.fromRGB(150, 160, 175),
-		Text = "Earn credits by surveying sites. Storm readings pay the most. Press U to close.",
+		Text = "Survey data sites to earn credits. Close with 'U'",
 	}, window)
 
 	local messageId = 0

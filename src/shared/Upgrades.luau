@@ -6,17 +6,17 @@ Upgrades.order = { "hull", "suspension", "barometer" }
 Upgrades.list = {
 	hull = {
 		name = "Hull Plating",
-		description = "+25 max hull per level",
+		description = "+25 max hull HP per level!",
 		costs = { 40, 90, 160, 260 },
 	},
 	suspension = {
 		name = "Suspension",
-		description = "Longer wheel travel absorbs bigger bumps",
+		description = "Better traction and shock absoprtion!",
 		costs = { 50, 110, 200 },
 	},
 	barometer = {
 		name = "Barometer Array",
-		description = "Senses storms from farther away",
+		description = "Better atmospheric recognition sensors!",
 		costs = { 60, 130, 220 },
 	},
 }
