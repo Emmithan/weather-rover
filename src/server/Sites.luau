@@ -5,14 +5,17 @@ local Lighting = game:GetService("Lighting")
 local World = require(script.Parent.World)
 local Weather = require(ReplicatedStorage.Shared.Weather)
 local StormInfo = require(ReplicatedStorage.Shared.StormInfo)
+local Upgrades = require(ReplicatedStorage.Shared.Upgrades)
+local Progress = require(script.Parent.Progress)
 
 local Sites = {}
 
 -- Takes a full set of instrument readings at a spot on the map
-local function measure(position: Vector3)
+local function measure(position: Vector3, player: Player)
 	local storm = StormInfo.get()
 	local exposure = StormInfo.intensityAt(position, storm)
-	local wide = { center = storm.center, intensity = storm.intensity, radius = storm.radius * 3 }
+	local level = player:GetAttribute("BarometerLevel") or 0
+	local wide = { center = storm.center, intensity = storm.intensity, radius = storm.radius * Upgrades.barometerRange(level) }
 	local nearby = StormInfo.intensityAt(position, wide)
 	local brewing = ReplicatedStorage:GetAttribute("StormBrewing") or 0
 
@@ -119,10 +122,11 @@ function Sites.start(readingEvent: RemoteEvent)
 							data.ids[site.id] = true
 							data.count += 1
 
-							local reading = measure(site.position)
+							local reading = measure(site.position, player)
 							reading.siteId = site.id
 							reading.collected = data.count
 							reading.total = #sites
+							reading.points = Progress.award(player, reading)
 							readingEvent:FireClient(player, reading)
 						end
 					end

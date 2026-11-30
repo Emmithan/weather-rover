@@ -64,7 +64,7 @@ function HUD.start()
 	local toast = Instance.new("TextLabel")
 	toast.AnchorPoint = Vector2.new(0.5, 0)
 	toast.Position = UDim2.new(0.5, 0, 0, 40)
-	toast.Size = UDim2.fromOffset(520, 40)
+	toast.Size = UDim2.fromOffset(700, 40)
 	toast.BackgroundTransparency = 1
 	toast.Font = Enum.Font.GothamBold
 	toast.TextSize = 24
@@ -87,7 +87,7 @@ function HUD.start()
 		-- Show the pop-up, then fade it out
 		toastId += 1
 		local thisToast = toastId
-		toast.Text = "Reading logged - " .. CONDITION_TEXT[reading.conditions]
+		toast.Text = string.format("Reading logged - %s  (+%d credits)", CONDITION_TEXT[reading.conditions], reading.points or 0)
 		toast.TextColor3 = CONDITION_COLOR[reading.conditions]
 		toast.TextTransparency = 0
 		toast.TextStrokeTransparency = 0.5

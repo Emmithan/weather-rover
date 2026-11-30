@@ -6,6 +6,7 @@ local LightningFX = require(script.LightningFX)
 local HullDisplay = require(script.HullDisplay)
 local RecoveryPrompt = require(script.RecoveryPrompt)
 local Barometer = require(script.Barometer)
+local Shop = require(script.Shop)
 
 -- Storm modules first: HUD.start() waits for the world to finish building
 StormWarning.start()

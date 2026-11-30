@@ -5,6 +5,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local StormInfo = require(Shared:WaitForChild("StormInfo"))
 local Weather = require(Shared:WaitForChild("Weather"))
+local Upgrades = require(Shared:WaitForChild("Upgrades"))
 
 local Barometer = {}
 
@@ -44,7 +45,8 @@ end
 local function measure(position: Vector3): number
 	local storm = StormInfo.get()
 	-- Pressure reacts to a storm well before it reaches you
-	local wide = { center = storm.center, intensity = storm.intensity, radius = storm.radius * 3 }
+	local level = Players.LocalPlayer:GetAttribute("BarometerLevel") or 0
+	local wide = { center = storm.center, intensity = storm.intensity, radius = storm.radius * Upgrades.barometerRange(level) }
 	local exposure = StormInfo.intensityAt(position, wide)
 	local brewing = ReplicatedStorage:GetAttribute("StormBrewing") or 0
 

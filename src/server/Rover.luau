@@ -19,6 +19,7 @@ local SUSPENSION_REST = 1.5 -- distance from body mount to wheel hub when the ro
 local SUSPENSION_SAG = 0.6 -- how far the springs compress under the rover's weight
 local TRAVEL_UP = 1.0 -- how far a wheel can rise from rest
 local TRAVEL_DOWN = 1.0 -- how far a wheel can drop from rest
+local TRAVEL_PER_LEVEL = 0.35 -- extra wheel travel per Suspension upgrade level
 local DAMPING_RATIO = 0.5 -- 0 = bouncy forever, 1 = no bounce at all
 local PAYLOAD_MASS = 20 -- rough weight of the driver, included in spring calculations
 local SHOW_SPRINGS = false -- set to true to see the springs while debugging
@@ -204,6 +205,22 @@ function Rover.spawn(spawnCFrame: CFrame): Model
 
 	model.Parent = workspace
 	return model
+end
+
+-- Sets suspension travel for an upgrade level (works on a rover that's already driving)
+function Rover.setSuspension(rover: Model, level: number)
+	local chassis = rover.PrimaryPart
+	if not chassis then
+		return
+	end
+
+	local extra = level * TRAVEL_PER_LEVEL
+	for _, child in chassis:GetChildren() do
+		if child:IsA("PrismaticConstraint") then
+			child.LowerLimit = SUSPENSION_REST - TRAVEL_UP - extra
+			child.UpperLimit = SUSPENSION_REST + TRAVEL_DOWN + extra
+		end
+	end
 end
 
 return Rover

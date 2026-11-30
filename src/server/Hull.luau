@@ -3,11 +3,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local StormInfo = require(ReplicatedStorage.Shared.StormInfo)
+local Upgrades = require(ReplicatedStorage.Shared.Upgrades)
 local Storm = require(script.Parent.Storm)
 
 local Hull = {}
-
-local MAX_HULL = 100
 
 -- Storm damage: starts once you're well inside, and grows toward the core
 local STORM_THRESHOLD = 0.3 -- storm exposure where damage begins (0 to 1)
@@ -31,19 +30,28 @@ destroyedEvent.Parent = ReplicatedStorage
 
 Hull.RESPAWN_DELAY = RESPAWN_DELAY
 
+-- Maximum hull for a rover, based on its owner's Hull Plating level
+local function maxHullFor(rover: Model): number
+	local userId = rover:GetAttribute("OwnerUserId")
+	local owner = userId and Players:GetPlayerByUserId(userId)
+	local level = owner and owner:GetAttribute("HullLevel") or 0
+	return Upgrades.maxHull(level)
+end
+
 -- Gives a rover hit points. onDestroyed(driver) runs after it explodes.
 function Hull.attach(rover: Model, onDestroyed: (Player?) -> ())
 	local chassis = rover.PrimaryPart :: BasePart
 	local seat = rover:FindFirstChildOfClass("VehicleSeat") :: VehicleSeat
 
-	local hull = MAX_HULL
+	local maxHull = maxHullFor(rover)
+	local hull = maxHull
 	local sinceDamage = 0
 	local destroyed = false
 	local publishTimer = 0
 
 	-- Clients read these to draw the hull bar
-	rover:SetAttribute("MaxHull", MAX_HULL)
-	rover:SetAttribute("Hull", MAX_HULL)
+	rover:SetAttribute("MaxHull", maxHull)
+	rover:SetAttribute("Hull", hull)
 
 	-- Damage effects
 	local smoke = Instance.new("Smoke")
@@ -111,10 +119,19 @@ function Hull.attach(rover: Model, onDestroyed: (Player?) -> ())
 		end
 	end)
 
-	-- Storm exposure and repairs
+	-- Storm exposure, repairs and upgrades
 	local connection = RunService.Heartbeat:Connect(function(dt)
 		if destroyed then
 			return
+		end
+
+		-- A hull upgrade raises the maximum and repairs the extra plating
+		local newMax = maxHullFor(rover)
+		if newMax ~= maxHull then
+			hull += math.max(newMax - maxHull, 0)
+			maxHull = newMax
+			hull = math.min(hull, maxHull)
+			rover:SetAttribute("MaxHull", maxHull)
 		end
 
 		local exposure = StormInfo.intensityAt(chassis.Position)
@@ -124,8 +141,8 @@ function Hull.attach(rover: Model, onDestroyed: (Player?) -> ())
 			damage(stormDamage * dt)
 		else
 			sinceDamage += dt
-			if exposure < 0.05 and sinceDamage > REPAIR_DELAY and hull < MAX_HULL then
-				hull = math.min(hull + REPAIR_RATE * dt, MAX_HULL)
+			if exposure < 0.05 and sinceDamage > REPAIR_DELAY and hull < maxHull then
+				hull = math.min(hull + REPAIR_RATE * dt, maxHull)
 			end
 		end
 
@@ -133,9 +150,10 @@ function Hull.attach(rover: Model, onDestroyed: (Player?) -> ())
 			return
 		end
 
-		-- Smoke when damaged, fire when critical
-		smoke.Enabled = hull < 45
-		fire.Enabled = hull < 20
+		-- Smoke when damaged, fire when critical (as a fraction of max hull)
+		local fraction = hull / maxHull
+		smoke.Enabled = fraction < 0.45
+		fire.Enabled = fraction < 0.2
 
 		-- Share the hull value with the player 10 times per second
 		publishTimer += dt
