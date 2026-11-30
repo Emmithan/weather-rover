@@ -1,1 +1,2 @@
-print("Hello world, from client!")
+local HUD = require(script.HUD)
+HUD.start()

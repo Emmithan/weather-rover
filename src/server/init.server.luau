@@ -1,7 +1,25 @@
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+
 local World = require(script.World)
 local Rover = require(script.Rover)
+local Sites = require(script.Sites)
+
+-- Channel the server uses to tell players about new readings
+local readingEvent = Instance.new("RemoteEvent")
+readingEvent.Name = "ReadingCollected"
+readingEvent.Parent = ReplicatedStorage
+
+-- Day/night cycle: a full day takes 8 minutes
+Lighting.ClockTime = 9
+RunService.Heartbeat:Connect(function(dt)
+	Lighting.ClockTime = (Lighting.ClockTime + dt * 0.05) % 24
+end)
 
 World.generate()
+Sites.create()
+Sites.start(readingEvent)
 
 local roverX, roverZ = 0, -10
 Rover.spawn(CFrame.new(roverX, World.heightAt(roverX, roverZ) + 6, roverZ))

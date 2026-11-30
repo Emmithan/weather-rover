@@ -1,0 +1,107 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Lighting = game:GetService("Lighting")
+
+local World = require(script.Parent.World)
+local Weather = require(ReplicatedStorage.Shared.Weather)
+
+local Sites = {}
+
+local SITE_COUNT = 12
+local COLLECT_RADIUS = 14 -- how close the rover must be, in studs
+local MIN_SPACING = 70 -- minimum distance between sites
+local MAP_LIMIT = 210 -- keep sites away from the map edge
+local SEED = 42 -- change for a different site layout
+
+local sites = {}
+
+-- Builds the beacons. Call this once after the world exists.
+function Sites.create()
+	local rng = Random.new(SEED)
+	local folder = Instance.new("Folder")
+	folder.Name = "Sites"
+
+	local attempts = 0
+	while #sites < SITE_COUNT and attempts < 500 do
+		attempts += 1
+		local x = rng:NextNumber(-MAP_LIMIT, MAP_LIMIT)
+		local z = rng:NextNumber(-MAP_LIMIT, MAP_LIMIT)
+
+		-- Stay away from the rover's starting point at (0, -10)
+		local ok = Vector2.new(x, z + 10).Magnitude > 50
+
+		-- Stay away from other sites
+		for _, site in sites do
+			if (Vector2.new(x, z) - Vector2.new(site.position.X, site.position.Z)).Magnitude < MIN_SPACING then
+				ok = false
+				break
+			end
+		end
+
+		if ok then
+			local ground = World.heightAt(x, z)
+			local id = #sites + 1
+
+			local beacon = Instance.new("Part")
+			beacon.Name = "Site_" .. id
+			beacon.Size = Vector3.new(3, 60, 3)
+			beacon.Position = Vector3.new(x, ground + 25, z)
+			beacon.Anchored = true
+			beacon.CanCollide = false
+			beacon.Material = Enum.Material.Neon
+			beacon.Color = Color3.fromRGB(0, 220, 255)
+			beacon.Parent = folder
+
+			local glow = Instance.new("PointLight")
+			glow.Range = 30
+			glow.Color = beacon.Color
+			glow.Parent = beacon
+
+			table.insert(sites, { id = id, position = Vector3.new(x, ground, z) })
+		end
+	end
+
+	folder:SetAttribute("Total", #sites)
+	folder.Parent = workspace
+end
+
+-- Watches for rovers near sites and logs readings.
+function Sites.start(readingEvent: RemoteEvent)
+	local collected = {}
+
+	Players.PlayerRemoving:Connect(function(player)
+		collected[player] = nil
+	end)
+
+	task.spawn(function()
+		while true do
+			task.wait(0.25)
+
+			for _, player in Players:GetPlayers() do
+				local character = player.Character
+				local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+				local seat = humanoid and humanoid.SeatPart
+
+				if seat and seat:IsA("VehicleSeat") then
+					local data = collected[player]
+					if not data then
+						data = { count = 0, ids = {} }
+						collected[player] = data
+					end
+
+					for _, site in sites do
+						if not data.ids[site.id] and (seat.Position - site.position).Magnitude <= COLLECT_RADIUS then
+							data.ids[site.id] = true
+							data.count += 1
+
+							local temperature = Weather.temperatureAt(site.position.Y, Lighting.ClockTime)
+							readingEvent:FireClient(player, site.id, temperature, site.position.Y, data.count, #sites)
+						end
+					end
+				end
+			end
+		end
+	end)
+end
+
+return Sites
