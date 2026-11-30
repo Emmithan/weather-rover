@@ -3,7 +3,10 @@ local RunService = game:GetService("RunService")
 local Rover = {}
 
 local WHEEL_RADIUS = 1.5
-local MAX_SPEED = 15 -- wheel rotation speed in radians per second
+local MAX_SPEED = 20 -- hard cap for any single wheel
+local CRUISE_SPEED = 16 -- wheel speed at full throttle in a straight line
+local MOVING_TURN_SPEED = 8 -- how hard you can steer while driving
+local PIVOT_SPEED = 10 -- how fast you spin when parked
 
 local WHEELS = {
 	{ name = "FrontLeft", offset = Vector3.new(-3.6, 0, -3), side = "left" },
@@ -46,7 +49,7 @@ function Rover.spawn(spawnCFrame: CFrame): Model
 		wheel.Shape = Enum.PartType.Cylinder
 		wheel.Size = Vector3.new(1, WHEEL_RADIUS * 2, WHEEL_RADIUS * 2)
 		wheel.Color = Color3.fromRGB(40, 40, 40)
-		wheel.CustomPhysicalProperties = PhysicalProperties.new(1, 2, 0, 100, 1)
+		wheel.CustomPhysicalProperties = PhysicalProperties.new(1, 1, 0, 1, 1)
 		wheel.CFrame = spawnCFrame * CFrame.new(info.offset)
 		wheel.Parent = model
 
@@ -72,26 +75,33 @@ function Rover.spawn(spawnCFrame: CFrame): Model
 		table.insert(motors[info.side], motor)
 	end
 
-	-- Drive control: runs every frame on the server
-	local connection = RunService.Heartbeat:Connect(function()
-		local throttle = seat.ThrottleFloat
-		local steer = seat.SteerFloat
+-- Drive control: runs every frame on the server
+	local smoothThrottle = 0
+	local smoothSteer = 0
 
-		-- Turn gently while driving, pivot sharply when stationary
-		local turnStrength = if math.abs(throttle) > 0.1 then 0.5 else 1
-		local leftPower = throttle + steer * turnStrength
-		local rightPower = throttle - steer * turnStrength
+	local connection = RunService.Heartbeat:Connect(function(dt)
+		-- Ease inputs in and out so the rover feels weighty, not twitchy
+		local blend = math.min(dt * 6, 1)
+		smoothThrottle = smoothThrottle + (seat.ThrottleFloat - smoothThrottle) * blend
+		smoothSteer = smoothSteer + (seat.SteerFloat - smoothSteer) * blend
 
-		-- Scale both sides down together so the outer wheels stay at full speed
-		local biggest = math.max(math.abs(leftPower), math.abs(rightPower), 1)
-		leftPower /= biggest
-		rightPower /= biggest
+		-- Straight-line speed stays constant no matter how much you steer
+		local forward = smoothThrottle * CRUISE_SPEED
+
+		-- Turn rate is strong when parked, gentler when moving
+		local moving = math.clamp(math.abs(smoothThrottle), 0, 1)
+		local turnRate = PIVOT_SPEED + (MOVING_TURN_SPEED - PIVOT_SPEED) * moving
+		local turn = smoothSteer * turnRate
+
+		-- Outside wheels speed up while inside wheels slow down
+		local leftSpeed = math.clamp(forward + turn, -MAX_SPEED, MAX_SPEED)
+		local rightSpeed = math.clamp(forward - turn, -MAX_SPEED, MAX_SPEED)
 
 		for _, motor in motors.left do
-			motor.AngularVelocity = -leftPower * MAX_SPEED
+			motor.AngularVelocity = -leftSpeed
 		end
 		for _, motor in motors.right do
-			motor.AngularVelocity = -rightPower * MAX_SPEED
+			motor.AngularVelocity = -rightSpeed
 		end
 	end)
 
