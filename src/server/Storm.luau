@@ -18,6 +18,7 @@ local GAP_TIME = 75 -- calm time between storms
 local FORM_TIME = 35 -- storm builds up
 local ACTIVE_TIME = 80 -- storm at full strength
 local FADE_TIME = 35 -- storm dies down
+local BREW_TIME = 45 -- pressure starts falling this many seconds before a storm forms
 
 -- Effects on the rover
 local WIND_ACCEL = 28 -- sideways push at full strength (gravity is 196)
@@ -36,6 +37,7 @@ function Storm.start()
 	local position = Vector3.zero
 	local direction = Vector3.new(0, 0, 1)
 	local intensity = 0
+    local brewing = 0
 	local publishTimer = 0
 
 	ReplicatedStorage:SetAttribute("StormRadius", RADIUS)
@@ -68,6 +70,7 @@ function Storm.start()
 		ReplicatedStorage:SetAttribute("StormDirX", direction.X)
 		ReplicatedStorage:SetAttribute("StormDirZ", direction.Z)
 		ReplicatedStorage:SetAttribute("StormIntensity", intensity)
+        ReplicatedStorage:SetAttribute("StormBrewing", brewing)
 	end
 
 	RunService.Heartbeat:Connect(function(dt)
@@ -100,6 +103,15 @@ function Storm.start()
 					setPhase("calm", GAP_TIME)
 				end
 			end
+		end
+
+        -- Falling pressure before and during storms (the barometer reads this)
+		if phase == "calm" then
+			brewing = math.clamp(1 - (phaseLength - phaseTime) / BREW_TIME, 0, 1)
+		elseif phase == "fading" then
+			brewing = intensity
+		else
+			brewing = 1
 		end
 
         -- Lightning: stronger storms strike more often
