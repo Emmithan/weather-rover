@@ -14,12 +14,24 @@ local CLIMB_START_ANGLE = math.rad(15) -- slope where the rover starts slowing d
 local CLIMB_FULL_ANGLE = math.rad(40) -- slope where it reaches its slowest crawl
 local CLIMB_MIN_SPEED = 0.6 -- fraction of forward speed left at the steepest slope
 
+-- Suspension
+local SUSPENSION_REST = 1.5 -- distance from body mount to wheel hub when the rover is loaded
+local SUSPENSION_SAG = 0.6 -- how far the springs compress under the rover's weight
+local TRAVEL_UP = 1.0 -- how far a wheel can rise from rest
+local TRAVEL_DOWN = 1.0 -- how far a wheel can drop from rest
+local DAMPING_RATIO = 0.5 -- 0 = bouncy forever, 1 = no bounce at all
+local PAYLOAD_MASS = 20 -- rough weight of the driver, included in spring calculations
+local SHOW_SPRINGS = false -- set to true to see the springs while debugging
+
 local WHEELS = {
 	{ name = "FrontLeft", offset = Vector3.new(-3.6, 0, -3), side = "left" },
 	{ name = "BackLeft", offset = Vector3.new(-3.6, 0, 3), side = "left" },
 	{ name = "FrontRight", offset = Vector3.new(3.6, 0, -3), side = "right" },
 	{ name = "BackRight", offset = Vector3.new(3.6, 0, 3), side = "right" },
 }
+
+-- Rotates an attachment so its slide axis points straight down
+local SLIDE_ORIENTATION = CFrame.Angles(0, 0, -math.pi / 2)
 
 function Rover.spawn(spawnCFrame: CFrame): Model
 	local model = Instance.new("Model")
@@ -46,32 +58,80 @@ function Rover.spawn(spawnCFrame: CFrame): Model
 	seatWeld.Part1 = seat
 	seatWeld.Parent = chassis
 
-	-- Wheels and motors
+	-- Wheels, hubs, suspension and motors
 	local motors = { left = {}, right = {} }
+	local springs = {}
+	local mountHeight = chassis.Size.Y / 2
 
 	for _, info in WHEELS do
+		-- The hub starts directly below its mount point on the body
+		local mountPosition = Vector3.new(info.offset.X, mountHeight, info.offset.Z)
+		local hubPosition = mountPosition - Vector3.new(0, SUSPENSION_REST, 0)
+
+		local hub = Instance.new("Part")
+		hub.Name = info.name .. "Hub"
+		hub.Size = Vector3.new(1.2, 1.2, 1.2)
+		hub.Color = Color3.fromRGB(90, 90, 95)
+		hub.CanCollide = false
+		hub.CanQuery = false
+		hub.CanTouch = false
+		hub.CustomPhysicalProperties = PhysicalProperties.new(3, 0.3, 0, 1, 1)
+		hub.CFrame = spawnCFrame * CFrame.new(hubPosition)
+		hub.Parent = model
+
 		local wheel = Instance.new("Part")
 		wheel.Name = info.name
 		wheel.Shape = Enum.PartType.Cylinder
 		wheel.Size = Vector3.new(1, WHEEL_RADIUS * 2, WHEEL_RADIUS * 2)
 		wheel.Color = Color3.fromRGB(40, 40, 40)
 		wheel.CustomPhysicalProperties = PhysicalProperties.new(1, WHEEL_GRIP, 0, 100, 1)
-		wheel.CFrame = spawnCFrame * CFrame.new(info.offset)
+		wheel.CFrame = spawnCFrame * CFrame.new(hubPosition)
 		wheel.Parent = model
 
-		local chassisAttachment = Instance.new("Attachment")
-		chassisAttachment.Name = info.name .. "Mount"
-		chassisAttachment.Position = info.offset
-		chassisAttachment.Parent = chassis
+		-- Slide: body mount <-> hub (moves up and down only)
+		local mountAttachment = Instance.new("Attachment")
+		mountAttachment.Name = info.name .. "Mount"
+		mountAttachment.CFrame = CFrame.new(mountPosition) * SLIDE_ORIENTATION
+		mountAttachment.Parent = chassis
 
-		local wheelAttachment = Instance.new("Attachment")
-		wheelAttachment.Name = "Axle"
-		wheelAttachment.Parent = wheel
+		local slideAttachment = Instance.new("Attachment")
+		slideAttachment.Name = "Slide"
+		slideAttachment.CFrame = SLIDE_ORIENTATION
+		slideAttachment.Parent = hub
+
+		local slider = Instance.new("PrismaticConstraint")
+		slider.Name = info.name .. "Slider"
+		slider.Attachment0 = mountAttachment
+		slider.Attachment1 = slideAttachment
+		slider.LimitsEnabled = true
+		slider.LowerLimit = SUSPENSION_REST - TRAVEL_UP
+		slider.UpperLimit = SUSPENSION_REST + TRAVEL_DOWN
+		slider.Visible = SHOW_SPRINGS
+		slider.Parent = chassis
+
+		-- Spring: pushes the hub away from the body (stiffness is set below)
+		local spring = Instance.new("SpringConstraint")
+		spring.Name = info.name .. "Spring"
+		spring.Attachment0 = mountAttachment
+		spring.Attachment1 = slideAttachment
+		spring.FreeLength = SUSPENSION_REST + SUSPENSION_SAG
+		spring.Visible = SHOW_SPRINGS
+		spring.Parent = chassis
+		table.insert(springs, spring)
+
+		-- Axle: hub <-> wheel (this is where the motor lives)
+		local hubAxle = Instance.new("Attachment")
+		hubAxle.Name = "HubAxle"
+		hubAxle.Parent = hub
+
+		local wheelAxle = Instance.new("Attachment")
+		wheelAxle.Name = "Axle"
+		wheelAxle.Parent = wheel
 
 		local motor = Instance.new("HingeConstraint")
 		motor.Name = info.name .. "Motor"
-		motor.Attachment0 = chassisAttachment
-		motor.Attachment1 = wheelAttachment
+		motor.Attachment0 = hubAxle
+		motor.Attachment1 = wheelAxle
 		motor.ActuatorType = Enum.ActuatorType.Motor
 		motor.MotorMaxTorque = 20000
 		motor.MotorMaxAcceleration = 200
@@ -81,7 +141,24 @@ function Rover.spawn(spawnCFrame: CFrame): Model
 		table.insert(motors[info.side], motor)
 	end
 
-		-- Drive control: runs every frame on the server
+	-- Work out spring strength from the rover's real weight
+	local totalMass = PAYLOAD_MASS
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			totalMass += part.Mass
+		end
+	end
+
+	local cornerMass = totalMass / #WHEELS
+	local stiffness = cornerMass * workspace.Gravity / SUSPENSION_SAG
+	local damping = DAMPING_RATIO * 2 * math.sqrt(stiffness * cornerMass)
+
+	for _, spring in springs do
+		spring.Stiffness = stiffness
+		spring.Damping = damping
+	end
+
+	-- Drive control: runs every frame on the server
 	local smoothThrottle = 0
 	local smoothSteer = 0
 	local smoothPitch = 0
