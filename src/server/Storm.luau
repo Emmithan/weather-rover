@@ -2,14 +2,15 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local StormInfo = require(ReplicatedStorage.Shared.StormInfo)
+local World = require(script.Parent.World)
 
 local Storm = {}
 
 -- Storm behavior (times are in seconds)
-local RADIUS = 120 -- how wide the storm is
+local RADIUS = 240 -- how wide the storm is
 local SPEED = 5 -- how fast it drifts, in studs per second
 local START_DISTANCE = 330 -- how far from the map center it forms
-local FIRST_STORM_DELAY = 60 -- calm time before the first storm
+local FIRST_STORM_DELAY = 5 -- calm time before the first storm (original=5)
 local GAP_TIME = 75 -- calm time between storms
 local FORM_TIME = 35 -- storm builds up
 local ACTIVE_TIME = 80 -- storm at full strength
@@ -18,6 +19,10 @@ local FADE_TIME = 35 -- storm dies down
 -- Effects on the rover
 local WIND_ACCEL = 28 -- sideways push at full strength (gravity is 196)
 local MIN_GRIP = 0.45 -- fraction of normal grip left at full strength
+
+-- Lightning
+local STRIKE_MIN_GAP = 2.5 -- shortest wait between strikes (seconds), at full strength
+local STRIKE_MAX_GAP = 7 -- longest wait between strikes
 
 -- Starts the storm cycle. Call once after the world is built.
 function Storm.start()
@@ -32,6 +37,12 @@ function Storm.start()
 
 	ReplicatedStorage:SetAttribute("StormRadius", RADIUS)
 	ReplicatedStorage:SetAttribute("StormSpeed", SPEED)
+
+    -- Channel that tells every player where lightning hit
+	local strikeEvent = Instance.new("RemoteEvent")
+	strikeEvent.Name = "LightningStrike"
+	strikeEvent.Parent = ReplicatedStorage
+	local nextStrike = 0
 
 	local function setPhase(name: string, length: number)
 		phase = name
@@ -85,6 +96,20 @@ function Storm.start()
 					intensity = 0
 					setPhase("calm", GAP_TIME)
 				end
+			end
+		end
+
+        -- Lightning: stronger storms strike more often
+		if intensity > 0.45 then
+			nextStrike = nextStrike - dt
+			if nextStrike <= 0 then
+				nextStrike = rng:NextNumber(STRIKE_MIN_GAP, STRIKE_MAX_GAP) / intensity
+
+				local angle = rng:NextNumber(0, math.pi * 2)
+				local distance = RADIUS * 0.8 * math.sqrt(rng:NextNumber())
+				local x = position.X + math.cos(angle) * distance
+				local z = position.Z + math.sin(angle) * distance
+				strikeEvent:FireAllClients(Vector3.new(x, World.heightAt(x, z), z))
 			end
 		end
 

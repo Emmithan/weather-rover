@@ -90,9 +90,11 @@ function StormVisuals.start()
 		local windStrength = (CALM_WIND + (STORM_WIND - CALM_WIND) * exposure) * gust
 		workspace.GlobalWind = storm.direction * windStrength
 
-		-- World gets darker and grayer
-		correction.Brightness = DARKEN * exposure
-		correction.Saturation = DESATURATE * exposure
+		-- World gets darker and grayer, starting well before you reach the storm
+		local wide = { center = storm.center, intensity = storm.intensity, radius = storm.radius * 2.5 }
+		local nearby = StormInfo.intensityAt(camera.CFrame.Position, wide)
+		correction.Brightness = DARKEN * exposure - 0.06 * nearby
+		correction.Saturation = DESATURATE * exposure - 0.15 * nearby
 
 		-- Rain, slanted by the wind
 		rain.Enabled = exposure > 0.05
