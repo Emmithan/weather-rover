@@ -31,9 +31,9 @@ local TORNADO_FORM = 6 -- seconds for the funnel to reach the ground
 local TORNADO_ROPE = 8 -- seconds for it to thin out and lift
 local TORNADO_WANDER = 25 -- how far it meanders from the wall cloud, in studs
 local TORNADO_PULL_RADIUS = 110 -- how far away it starts dragging a rover in
-local TORNADO_PULL = 45 -- inward acceleration at its strongest (gravity is 196)
-local TORNADO_SWIRL = 35 -- sideways acceleration that spins a rover around it
-local TORNADO_LIFT = 150 -- upward acceleration in the core
+local TORNADO_PULL = 120 -- inward acceleration at its strongest (gravity is 196)
+local TORNADO_SWIRL = 90 -- sideways acceleration that spins a rover around it
+local TORNADO_LIFT = 330 -- upward acceleration in the core (must beat gravity, 196, or nothing lifts)
 local TORNADO_LIFT_RADIUS = 45 -- how close you have to be to be lifted
 
 -- Lightning
@@ -254,6 +254,7 @@ function Storm.affect(rover: Model)
 		local acceleration = windDirection * WIND_ACCEL * gust * strength
 
 		-- Tornado: drags the rover in, spins it around, and lifts it near the core
+		local grab = 0
 		local tornado = StormInfo.tornado()
 		if tornado.strength > 0.05 then
 			local toTornado = Vector3.new(tornado.position.X - chassis.Position.X, 0, tornado.position.Z - chassis.Position.Z)
@@ -261,17 +262,18 @@ function Storm.affect(rover: Model)
 			if distance < TORNADO_PULL_RADIUS and distance > 0.5 then
 				local inward = toTornado / distance
 				local spin = Vector3.new(-inward.Z, 0, inward.X)
-				local pull = (1 - distance / TORNADO_PULL_RADIUS) ^ 2 * tornado.strength
+				grab = math.clamp((1 - distance / TORNADO_PULL_RADIUS) * 1.5, 0, 1) * tornado.strength
 				local lift = math.clamp(1 - distance / TORNADO_LIFT_RADIUS, 0, 1) * tornado.strength
-				acceleration += (inward * TORNADO_PULL + spin * TORNADO_SWIRL) * pull + Vector3.yAxis * TORNADO_LIFT * lift
+				acceleration += (inward * TORNADO_PULL + spin * TORNADO_SWIRL) * grab + Vector3.yAxis * TORNADO_LIFT * lift
 			end
 		end
+		rover:SetAttribute("TornadoGrab", grab)
 
 		wind.Force = acceleration * chassis.AssemblyMass
 
 		-- Rain makes the wheels slippery, and the heavy rain core makes it much worse
 		for _, wheel in wheels do
-			local targetGrip = wheel.baseGrip * (1 - (1 - MIN_GRIP) * exposure) * (1 - RAIN_CORE_SLIP * zones.rain)
+			local targetGrip = wheel.baseGrip * (1 - (1 - MIN_GRIP) * exposure) * (1 - RAIN_CORE_SLIP * zones.rain) * (1 - 0.85 * grab)
 			local targetGrip = wheel.baseGrip * (1 - (1 - MIN_GRIP) * exposure)
 			if math.abs(targetGrip - wheel.currentGrip) > 0.02 then
 				wheel.currentGrip = targetGrip

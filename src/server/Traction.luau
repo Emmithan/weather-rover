@@ -47,7 +47,9 @@ function Traction.attach(rover: Model)
 		local target = slope * (1 - PIVOT_RELEASE * pivot)
 		smooth += (target - smooth) * math.min(dt * 6, 1)
 
-		force.Force = Vector3.new(0, -DOWNFORCE * chassis.AssemblyMass * workspace.Gravity * smooth, 0)
+		-- Near a tornado the extra grip is released, so it can drag the rover
+		local release = 1 - math.clamp(rover:GetAttribute("TornadoGrab") or 0, 0, 1)
+		force.Force = Vector3.new(0, -DOWNFORCE * chassis.AssemblyMass * workspace.Gravity * smooth * release, 0)
 	end)
 
 	rover.Destroying:Connect(function()
