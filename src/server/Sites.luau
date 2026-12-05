@@ -73,8 +73,8 @@ function Sites.create()
 
 			local beacon = Instance.new("Part")
 			beacon.Name = "Site_" .. id
-			beacon.Size = Vector3.new(3, 60, 3)
-			beacon.Position = Vector3.new(x, ground + 25, z)
+			beacon.Size = Vector3.new(1, 360, 1) --original size = (3,60,3)
+			beacon.Position = Vector3.new(x, ground + 150, z) --original ground +%& = +25
 			beacon.Anchored = true
 			beacon.CanCollide = false
 			beacon.Material = Enum.Material.Neon
