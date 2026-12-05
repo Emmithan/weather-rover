@@ -63,7 +63,7 @@ function HUD.start()
 	-- Pop-up message, top center
 	local toast = Instance.new("TextLabel")
 	toast.AnchorPoint = Vector2.new(0.5, 0)
-	toast.Position = UDim2.new(0.5, 0, 0, 40)
+	toast.Position = UDim2.new(0.5, 0, 0, 78)
 	toast.Size = UDim2.fromOffset(700, 40)
 	toast.BackgroundTransparency = 1
 	toast.Font = Enum.Font.GothamBold

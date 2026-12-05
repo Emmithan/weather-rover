@@ -24,6 +24,7 @@ end)
 
 Progress.start()
 World.generate()
+World.publishMap()
 Sites.create()
 Sites.start(readingEvent)
 Storm.start()

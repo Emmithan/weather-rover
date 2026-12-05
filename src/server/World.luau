@@ -69,4 +69,37 @@ function World.generate()
 	end
 end
 
+local MAP_DETAIL = 40 -- minimap resolution: cells per side (lower is faster, higher is sharper)
+
+-- Publishes a coarse heightmap so players' minimaps can draw the terrain
+function World.publishMap()
+	local cell = SIZE / MAP_DETAIL
+	local half = SIZE / 2
+	local samples = {}
+	local lowest, highest = math.huge, -math.huge
+
+	for row = 1, MAP_DETAIL do
+		for col = 1, MAP_DETAIL do
+			local x = -half + (col - 0.5) * cell
+			local z = -half + (row - 0.5) * cell
+			local height = World.heightAt(x, z)
+			table.insert(samples, height)
+			lowest = math.min(lowest, height)
+			highest = math.max(highest, height)
+		end
+	end
+
+	-- One character per cell: 90 height levels
+	local span = math.max(highest - lowest, 1)
+	local characters = {}
+	for _, height in samples do
+		table.insert(characters, string.char(35 + math.floor((height - lowest) / span * 89 + 0.5)))
+	end
+
+	local storage = game:GetService("ReplicatedStorage")
+	storage:SetAttribute("MapSize", SIZE)
+	storage:SetAttribute("MapDetail", MAP_DETAIL)
+	storage:SetAttribute("MapData", table.concat(characters))
+end
+
 return World
