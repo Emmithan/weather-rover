@@ -8,6 +8,7 @@ local RecoveryPrompt = require(script.RecoveryPrompt)
 local Barometer = require(script.Barometer)
 local Driving = require(script.Driving)
 local Shop = require(script.Shop)
+local Journal = require(script.Journal)
 
 -- Storm modules first: HUD.start() waits for the world to finish building
 StormWarning.start()
@@ -19,4 +20,5 @@ RecoveryPrompt.start()
 Barometer.start()
 Driving.start()
 Shop.start()
+Journal.start()
 HUD.start()

@@ -32,6 +32,7 @@ local function measure(position: Vector3, player: Player)
 		wind = Weather.windSpeed(position.Y, exposure),
 		altitude = position.Y,
 		conditions = conditions,
+		clock = Lighting.ClockTime,
 	}
 end
 
@@ -127,6 +128,7 @@ function Sites.start(readingEvent: RemoteEvent)
 							reading.collected = data.count
 							reading.total = #sites
 							reading.points = Progress.award(player, reading)
+							Progress.record(player, reading)
 							readingEvent:FireClient(player, reading)
 						end
 					end
