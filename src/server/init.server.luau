@@ -5,6 +5,7 @@ local Lighting = game:GetService("Lighting")
 
 local World = require(script.World)
 local Rover = require(script.Rover)
+local Traction = require(script.Traction)
 local Sites = require(script.Sites)
 local Storm = require(script.Storm)
 local Hull = require(script.Hull)
@@ -56,6 +57,7 @@ local function spawnRoverFor(player: Player)
 
 	Storm.affect(rover)
 	Recovery.attach(rover)
+	Traction.attach(rover)
 
 	-- Suspension upgrades apply immediately, even while driving
 	Rover.setSuspension(rover, player:GetAttribute("SuspensionLevel") or 0)

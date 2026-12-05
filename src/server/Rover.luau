@@ -16,16 +16,17 @@ local DAMPING_RATIO = 0.5 -- 0 = bouncy forever, 1 = no bounce at all
 local PAYLOAD_MASS = 20 -- rough weight of the driver, included in spring calculations
 local SHOW_SPRINGS = false -- set to true to see the springs while debugging
 
-local SPAN = 4.5 -- distance from the middle wheels to the front and rear wheels
-local MID_GRIP = 0.6 -- middle wheels grip less, so the rover can still turn (1 = same as the others)
+local SPAN = 4 -- distance from the middle wheels to the front and rear wheels (was 4.5)
+local MID_GRIP = 1 -- middle wheels barely scrub in a turn, so give them full grip for climbing
+local CORNER_GRIP = 0.85 -- front and rear wheels do the scrubbing, so ease their grip slightly
 
 local WHEELS = {
-	{ name = "FrontLeft", offset = Vector3.new(-3.6, 0, -SPAN), grip = 1 },
+	{ name = "FrontLeft", offset = Vector3.new(-3.6, 0, -SPAN), grip = CORNER_GRIP },
 	{ name = "MidLeft", offset = Vector3.new(-3.6, 0, 0), grip = MID_GRIP },
-	{ name = "BackLeft", offset = Vector3.new(-3.6, 0, SPAN), grip = 1 },
-	{ name = "FrontRight", offset = Vector3.new(3.6, 0, -SPAN), grip = 1 },
+	{ name = "BackLeft", offset = Vector3.new(-3.6, 0, SPAN), grip = CORNER_GRIP },
+	{ name = "FrontRight", offset = Vector3.new(3.6, 0, -SPAN), grip = CORNER_GRIP },
 	{ name = "MidRight", offset = Vector3.new(3.6, 0, 0), grip = MID_GRIP },
-	{ name = "BackRight", offset = Vector3.new(3.6, 0, SPAN), grip = 1 },
+	{ name = "BackRight", offset = Vector3.new(3.6, 0, SPAN), grip = CORNER_GRIP },
 }
 
 -- Rotates an attachment so its slide axis points straight down
