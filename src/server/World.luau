@@ -1,12 +1,13 @@
 local World = {}
 
-local SIZE = 512 -- map width and length in studs
+local SIZE = 1024 -- map width and length in studs --original = 512
 local CELL = 4 -- terrain column size (4 matches Roblox's terrain voxels)
 local FLOOR = -80 -- bottom of the terrain
 local BASE_HEIGHT = 10 -- average ground level
-local AMPLITUDE = 40 -- how tall the hills get
+local AMPLITUDE = 60 -- how tall the hills get --original = 40
 local SCALE = 120 -- hill width: bigger = broader, gentler hills
-local SEED = 7.31 -- change this number for a different map
+local SEED = 7.32 -- change this number for a different map
+print("The current map seed:"..SEED.."")
 
 -- Ground height at any point. Other scripts can use this too.
 function World.heightAt(x: number, z: number): number

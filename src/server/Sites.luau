@@ -36,11 +36,11 @@ local function measure(position: Vector3, player: Player)
 	}
 end
 
-local SITE_COUNT = 12
+local SITE_COUNT = 12 --original = 12
 local COLLECT_RADIUS = 14 -- how close the rover must be, in studs
-local MIN_SPACING = 70 -- minimum distance between sites
-local MAP_LIMIT = 210 -- keep sites away from the map edge
-local SEED = 42 -- change for a different site layout
+local MIN_SPACING = 100 -- minimum distance between sites --original = 70
+local MAP_LIMIT = 420 -- keep sites away from the map edge --original = 210 for a 512 map size
+local SEED = 42 -- change for a different site layout --original seed = 42
 
 local sites = {}
 
