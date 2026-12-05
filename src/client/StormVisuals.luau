@@ -11,7 +11,7 @@ local STORM_DENSITY = 1.0
 local STORM_HAZE = 2.5
 local STORM_COLOR = Color3.fromRGB(120, 126, 138)
 local STORM_DECAY = Color3.fromRGB(55, 60, 70)
-local DARKEN = -0.50
+local DARKEN = -0.25 --original = -0.50
 local DESATURATE = -0.50
 local RAIN_RATE = 2100
 local RAIN_SLANT = 70

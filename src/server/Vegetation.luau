@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local StormInfo = require(ReplicatedStorage.Shared.StormInfo)
+local Hull = require(script.Parent.Hull)
 
 local Vegetation = {}
 
@@ -30,6 +31,13 @@ local CEILING = 90 -- height where debris stops climbing
 local MAX_AGE = 28 -- longest a plant stays caught up
 local FALL_TIME = 8 -- seconds a released plant lies around before disappearing
 local REGROW_TIME = 150 -- seconds until a torn-out plant grows back
+
+-- Impacts on rovers
+local HIT_RADIUS = { tree = 9, bush = 7, shrub = 5.5 } -- how close debris has to get to the rover's center
+local HIT_DAMAGE = { tree = 22, bush = 9, shrub = 4 } -- hull damage at the reference speed
+local HIT_MIN_SPEED = 20 -- debris slower than this (relative to the rover) is harmless
+local HIT_REF_SPEED = 50 -- the speed at which damage equals the numbers above
+local HIT_BOUNCE = 25 -- how hard a plant is knocked away when it hits
 
 local BARK = Color3.fromRGB(92, 66, 44)
 local GRASS = Enum.Material.Grass
@@ -337,6 +345,7 @@ function Vegetation.start()
 			extra = rng:NextNumber(2, 14),
 			climb = rng:NextNumber(0.6, 1.2),
 			groundY = plant.base.Position.Y,
+            hasHit = false,
 			spin = Vector3.new(rng:NextNumber(-4, 4), rng:NextNumber(-4, 4), rng:NextNumber(-4, 4)),
 		})
 	end
@@ -410,6 +419,30 @@ function Vegetation.start()
 					local wanted = tangent * ORBIT_SPEED + radial * radialSpeed + Vector3.yAxis * up
 					primary.AssemblyLinearVelocity = primary.AssemblyLinearVelocity:Lerp(wanted, math.min(dt * 3, 1))
 					primary.AssemblyAngularVelocity = item.spin
+
+                    
+					-- Smash into a rover? The plant breaks away and the rover takes the damage
+					local kind = item.plant.kind
+					for rover in Hull.rovers do
+						local chassis = rover.PrimaryPart
+						if chassis and (chassis.Position - primary.Position).Magnitude < HIT_RADIUS[kind] then
+							local relative = primary.AssemblyLinearVelocity - chassis.AssemblyLinearVelocity
+							local speed = relative.Magnitude
+							if speed >= HIT_MIN_SPEED then
+								Hull.Impact:Fire(rover, HIT_DAMAGE[kind] * math.clamp(speed / HIT_REF_SPEED, 0.6, 2))
+
+								-- Knock the plant away from the rover, then let it fall
+								local away = (primary.Position - chassis.Position) * Vector3.new(1, 0, 1)
+								local direction = if away.Magnitude > 0.1 then away.Unit else Vector3.xAxis
+								primary.AssemblyLinearVelocity = direction * HIT_BOUNCE + Vector3.new(0, 14, 0)
+
+								table.remove(airborne, index)
+								letGo(item)
+								break
+							end
+						end
+					end
+
 				end
 			end
 		end

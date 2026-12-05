@@ -34,6 +34,12 @@ destroyedEvent.Parent = ReplicatedStorage
 
 Hull.RESPAWN_DELAY = RESPAWN_DELAY
 
+-- Other scripts report impacts here: Hull.Impact:Fire(rover, amount)
+Hull.Impact = Instance.new("BindableEvent")
+
+-- Every rover that currently has a hull, so other scripts can find them
+Hull.rovers = {}
+
 -- Maximum hull for a rover, based on its owner's Hull Plating level
 local function maxHullFor(rover: Model): number
 	local userId = rover:GetAttribute("OwnerUserId")
@@ -123,6 +129,14 @@ function Hull.attach(rover: Model, onDestroyed: (Player?) -> ())
 		end
 	end)
 
+	-- Impacts from flying debris
+	Hull.rovers[rover] = true
+	local impactConnection = Hull.Impact.Event:Connect(function(target: Model, amount: number)
+		if target == rover then
+			damage(amount)
+		end
+	end)
+
 	-- Storm exposure, repairs and upgrades
 	local connection = RunService.Heartbeat:Connect(function(dt)
 		if destroyed then
@@ -180,6 +194,8 @@ function Hull.attach(rover: Model, onDestroyed: (Player?) -> ())
 	rover.Destroying:Connect(function()
 		connection:Disconnect()
 		strikeConnection:Disconnect()
+		impactConnection:Disconnect()
+		Hull.rovers[rover] = nil
 	end)
 end
 
