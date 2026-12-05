@@ -18,6 +18,25 @@ local BOLT_COLOR = Color3.fromRGB(210, 225, 255)
 local rng = Random.new()
 local flash: ColorCorrectionEffect
 
+-- Using a table of sound effects to choose thunder sound
+local THUNDER_SOUND_EFFECTS = {
+	"rbxassetid://6422152479",
+    "rbxassetid://6347127781",
+    "rbxassetid://6347124455",
+    "rbxassetid://6347123351",
+    "rbxassetid://6347116473"
+}
+
+-- Using a table of sound effects to choose lightning strike sound
+local LIGHTNING_SOUND_EFFECTS = {
+	"rbxassetid://137673547776909",
+    "rbxassetid://93403424380357",
+    "rbxassetid://111768657135706",
+    "rbxassetid://18650085033",
+    "rbxassetid://75529454962130",
+	"rbxassetid://97372816926607"
+}
+
 local function addSegment(parent: Instance, a: Vector3, b: Vector3, thickness: number)
 	local length = (b - a).Magnitude
 	if length < 0.1 then
@@ -118,12 +137,28 @@ function LightningFX.strike(ground: Vector3)
 		TweenService:Create(flash, TweenInfo.new(0.4), { Brightness = 0 }):Play()
 	end)
 
-	-- Thunder arrives after the flash, later when the strike is far away
-	if THUNDER_SOUND_ID ~= "" then
-		task.delay(distance / SOUND_SPEED, function()
+	-- Select a random lightning strike sound effect and play it
+	local RANDOM_LIGHTNING_STRIKE_SOUND = LIGHTNING_SOUND_EFFECTS[math.random(1, #LIGHTNING_SOUND_EFFECTS)]
+	if RANDOM_LIGHTNING_STRIKE_SOUND then
+			task.delay(distance / SOUND_SPEED, function()
 			local sound = Instance.new("Sound")
-			sound.SoundId = THUNDER_SOUND_ID
+			sound.SoundId = RANDOM_LIGHTNING_STRIKE_SOUND
 			sound.Volume = math.clamp(3 - distance / 200, 0.3, 3)
+			sound.PlaybackSpeed = rng:NextNumber(0.85, 1.1)
+			sound.Parent = SoundService
+			sound:Play()
+			Debris:AddItem(sound, 15)
+			print(RANDOM_LIGHTNING_STRIKE_SOUND)
+		end)
+	end
+
+	-- Select a random thunder sound effect and play it
+	local RANDOM_THUNDER_SOUND = THUNDER_SOUND_EFFECTS[math.random(1, #THUNDER_SOUND_EFFECTS)]
+	if RANDOM_THUNDER_SOUND then
+			task.delay(distance / SOUND_SPEED, function()
+			local sound = Instance.new("Sound")
+			sound.SoundId = RANDOM_THUNDER_SOUND
+			sound.Volume = math.clamp(5 - distance / 200, 0.3, 3)
 			sound.PlaybackSpeed = rng:NextNumber(0.85, 1.1)
 			sound.Parent = SoundService
 			sound:Play()
