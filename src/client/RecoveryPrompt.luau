@@ -28,7 +28,7 @@ function RecoveryPrompt.start()
 	button.Font = Enum.Font.GothamBold
 	button.TextSize = 18
 	button.TextColor3 = Color3.fromRGB(255, 190, 60)
-	button.Text = "ROVER FLIPPED - press R to right it"
+	button.Text = "ROVER FLIPPED | 'R' TO UNFLIP"
 	button.AutoButtonColor = true
 	button.Visible = false
 	button.Parent = gui

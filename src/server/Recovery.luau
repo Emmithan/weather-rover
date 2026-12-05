@@ -38,8 +38,21 @@ local function rightRover(rover: Model)
 	end
 	local yaw = math.atan2(-flat.X, -flat.Z)
 
+	-- The driver's client controls the physics, so the server takes over for a moment
+	pcall(function()
+		chassis:SetNetworkOwner(nil)
+	end)
+
 	rover:PivotTo(CFrame.new(chassis.Position + Vector3.new(0, LIFT, 0)) * CFrame.Angles(0, yaw, 0))
 
+	-- Hand control back to the driver shortly after
+	task.delay(0.25, function()
+		if chassis.Parent then
+			pcall(function()
+				chassis:SetNetworkOwnershipAuto()
+			end)
+		end
+	end)
 	-- Stop any leftover spinning or sliding
 	for _, part in rover:GetDescendants() do
 		if part:IsA("BasePart") then
