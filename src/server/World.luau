@@ -21,7 +21,7 @@ local function materialAt(height: number): Enum.Material
 	if height > BASE_HEIGHT + 14 then
 		return Enum.Material.Rock
 	elseif height < BASE_HEIGHT - 8 then
-		return Enum.Material.Sand
+		return Enum.Material.Ground
 	end
 	return Enum.Material.Grass
 end
