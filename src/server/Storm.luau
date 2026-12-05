@@ -25,6 +25,17 @@ local WIND_ACCEL = 28 -- sideways push at full strength (gravity is 196)
 local MIN_GRIP = 0.45 -- fraction of normal grip left at full strength
 local RAIN_CORE_SLIP = 0.35 -- extra grip lost in the heavy rain core (on top of normal rain)
 
+-- Tornadoes
+local TORNADO_CHANCE = 0.25 -- chance that a storm produces a tornado (set to 1 while testing)
+local TORNADO_FORM = 6 -- seconds for the funnel to reach the ground
+local TORNADO_ROPE = 8 -- seconds for it to thin out and lift
+local TORNADO_WANDER = 25 -- how far it meanders from the wall cloud, in studs
+local TORNADO_PULL_RADIUS = 110 -- how far away it starts dragging a rover in
+local TORNADO_PULL = 45 -- inward acceleration at its strongest (gravity is 196)
+local TORNADO_SWIRL = 35 -- sideways acceleration that spins a rover around it
+local TORNADO_LIFT = 150 -- upward acceleration in the core
+local TORNADO_LIFT_RADIUS = 45 -- how close you have to be to be lifted
+
 -- Lightning
 local STRIKE_MIN_GAP = 2.5 -- shortest wait between strikes (seconds), at full strength
 local STRIKE_MAX_GAP = 7 -- longest wait between strikes
@@ -50,10 +61,27 @@ function Storm.start()
 	strikeEvent.Parent = ReplicatedStorage
 	local nextStrike = 0
 
+	-- Tornado state
+	local plan = nil -- when this storm's tornado will drop, if it has one
+	local activeTime = 0
+	local tornadoPhase = "none"
+	local tornadoStrength = 0
+	local tornadoPosition = Vector3.zero
+
 	local function setPhase(name: string, length: number)
 		phase = name
 		phaseTime = 0
 		phaseLength = length
+
+		-- When a storm reaches full strength, roll the dice for a tornado
+		if name == "active" then
+			activeTime = 0
+			if rng:NextNumber() < TORNADO_CHANCE then
+				plan = { drop = rng:NextNumber(8, 20), mature = rng:NextNumber(22, 32) }
+			else
+				plan = nil
+			end
+		end
 	end
 
 	-- Pick a random edge of the map and a path across it
@@ -72,6 +100,10 @@ function Storm.start()
 		ReplicatedStorage:SetAttribute("StormDirZ", direction.Z)
 		ReplicatedStorage:SetAttribute("StormIntensity", intensity)
         ReplicatedStorage:SetAttribute("StormBrewing", brewing)
+		ReplicatedStorage:SetAttribute("TornadoPhase", tornadoPhase)
+		ReplicatedStorage:SetAttribute("TornadoX", tornadoPosition.X)
+		ReplicatedStorage:SetAttribute("TornadoZ", tornadoPosition.Z)
+		ReplicatedStorage:SetAttribute("TornadoStrength", tornadoStrength)
 	end
 
 	RunService.Heartbeat:Connect(function(dt)
@@ -104,6 +136,33 @@ function Storm.start()
 					setPhase("calm", GAP_TIME)
 				end
 			end
+		end
+
+		-- Tornado: drops from the wall cloud partway through some storms
+		if phase == "active" and plan then
+			activeTime = activeTime + dt
+			local t = activeTime - plan.drop
+			if t < 0 then
+				tornadoPhase, tornadoStrength = "none", 0
+			elseif t < TORNADO_FORM then
+				tornadoPhase, tornadoStrength = "forming", t / TORNADO_FORM
+			elseif t < TORNADO_FORM + plan.mature then
+				tornadoPhase, tornadoStrength = "mature", 1
+			elseif t < TORNADO_FORM + plan.mature + TORNADO_ROPE then
+				tornadoPhase = "roping"
+				tornadoStrength = 1 - (t - TORNADO_FORM - plan.mature) / TORNADO_ROPE
+			else
+				tornadoPhase, tornadoStrength, plan = "none", 0, nil
+			end
+		elseif phase ~= "active" then
+			tornadoPhase, tornadoStrength, plan = "none", 0, nil
+		end
+
+		if tornadoStrength > 0 then
+			local wall = StormInfo.wallCenter({ center = position, direction = direction, radius = RADIUS })
+			local time = os.clock()
+			local wander = Vector3.new(math.noise(time * 0.12, 1.7), 0, math.noise(time * 0.12, 8.3)) * TORNADO_WANDER * 2
+			tornadoPosition = Vector3.new(wall.X + wander.X, 0, wall.Z + wander.Z)
 		end
 
         -- Falling pressure before and during storms (the barometer reads this)
@@ -192,7 +251,23 @@ function Storm.affect(rover: Model)
 		local swirl = zones.updraft * math.sin(os.clock() * 0.9) * 1.3
 		local windDirection = CFrame.Angles(0, swirl, 0):VectorToWorldSpace(storm.direction)
 		local strength = exposure + zones.updraft * 0.6 + zones.gust * 1.0
-		wind.Force = windDirection * WIND_ACCEL * gust * strength * chassis.AssemblyMass
+		local acceleration = windDirection * WIND_ACCEL * gust * strength
+
+		-- Tornado: drags the rover in, spins it around, and lifts it near the core
+		local tornado = StormInfo.tornado()
+		if tornado.strength > 0.05 then
+			local toTornado = Vector3.new(tornado.position.X - chassis.Position.X, 0, tornado.position.Z - chassis.Position.Z)
+			local distance = toTornado.Magnitude
+			if distance < TORNADO_PULL_RADIUS and distance > 0.5 then
+				local inward = toTornado / distance
+				local spin = Vector3.new(-inward.Z, 0, inward.X)
+				local pull = (1 - distance / TORNADO_PULL_RADIUS) ^ 2 * tornado.strength
+				local lift = math.clamp(1 - distance / TORNADO_LIFT_RADIUS, 0, 1) * tornado.strength
+				acceleration += (inward * TORNADO_PULL + spin * TORNADO_SWIRL) * pull + Vector3.yAxis * TORNADO_LIFT * lift
+			end
+		end
+
+		wind.Force = acceleration * chassis.AssemblyMass
 
 		-- Rain makes the wheels slippery, and the heavy rain core makes it much worse
 		for _, wheel in wheels do

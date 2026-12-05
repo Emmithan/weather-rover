@@ -13,6 +13,8 @@ local Hull = {}
 local STORM_THRESHOLD = 0.3 -- storm exposure where damage begins (0 to 1)
 local MAX_STORM_DPS = 2 -- damage per second at the very center, at full strength
 local HAIL_DPS = 7 -- damage per second at the center of the hail core
+local TORNADO_DPS = 260 -- damage per second at the center of the tornado
+local TORNADO_KILL_RADIUS = 50 -- studs from the center where it starts to hurt
 
 -- Lightning damage: the closer the strike, the worse it is
 local STRIKE_RADIUS = 30 -- studs
@@ -140,6 +142,14 @@ function Hull.attach(rover: Model, onDestroyed: (Player?) -> ())
 		local stormDamage = MAX_STORM_DPS * math.clamp((exposure - STORM_THRESHOLD) / (1 - STORM_THRESHOLD), 0, 1)
 		local zones = StormInfo.zones(chassis.Position)
 		stormDamage += HAIL_DPS * math.clamp((zones.hail - 0.1) / 0.9, 0, 1)
+
+		local tornado = StormInfo.tornado()
+		if tornado.strength > 0.05 then
+			local distance = Vector2.new(chassis.Position.X - tornado.position.X, chassis.Position.Z - tornado.position.Z).Magnitude
+			if distance < TORNADO_KILL_RADIUS then
+				stormDamage += TORNADO_DPS * (1 - distance / TORNADO_KILL_RADIUS) ^ 1.5 * tornado.strength
+			end
+		end
 
 		if stormDamage > 0 then
 			damage(stormDamage * dt)

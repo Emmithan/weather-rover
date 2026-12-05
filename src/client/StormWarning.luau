@@ -129,6 +129,22 @@ function StormWarning.start()
 		else
 			detailLabel.Text = "Drive out of the storm"
 		end
+
+		-- A tornado overrides every other alert
+		local tornado = StormInfo.tornado()
+		if tornado.strength > 0.1 then
+			local distance = Vector2.new(position.X - tornado.position.X, position.Z - tornado.position.Z).Magnitude
+			statusLabel.Text = if tornado.phase == "forming" then "FUNNEL FORMING" elseif tornado.phase == "roping" then "TORNADO ROPING OUT" else "TORNADO"
+			statusLabel.TextColor3 = DANGER
+			barFill.BackgroundColor3 = DANGER
+			detailLabel.Text = string.format(
+				"%d studs %s - %s",
+				math.floor(distance),
+				compass(position, tornado.position),
+				if distance < 150 then "GET AWAY NOW" else "stay clear"
+			)
+		end
+
 	end)
 end
 

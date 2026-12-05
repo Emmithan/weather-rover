@@ -103,6 +103,25 @@ function StormInfo.zones(position: Vector3, storm)
 	return result
 end
 
+-- Base of the wall cloud, where a tornado drops from
+function StormInfo.wallCenter(storm): Vector3
+	local forward = axes(storm)
+	return StormInfo.zoneCenter("updraft", storm) + forward * (0.12 * storm.radius)
+end
+
+-- The tornado, if there is one ("none", "forming", "mature" or "roping")
+function StormInfo.tornado()
+	return {
+		phase = ReplicatedStorage:GetAttribute("TornadoPhase") or "none",
+		position = Vector3.new(
+			ReplicatedStorage:GetAttribute("TornadoX") or 0,
+			0,
+			ReplicatedStorage:GetAttribute("TornadoZ") or 0
+		),
+		strength = ReplicatedStorage:GetAttribute("TornadoStrength") or 0,
+	}
+end
+
 -- Radar reflectivity in dBZ at a spot, like a real weather radar would show (0 = nothing)
 function StormInfo.reflectivity(position: Vector3, storm): number
 	storm = storm or StormInfo.get()
@@ -135,6 +154,33 @@ function StormInfo.reflectivity(position: Vector3, storm): number
 
 	-- Weak echo hole: the updraft lifts rain so fast that little falls out of it
 	dbz -= zones.updraft * 30
+
+	-- Tornado signature
+	local tornado = StormInfo.tornado()
+	if tornado.strength > 0.05 then
+		local forward, right = axes(storm)
+		local rel = Vector3.new(position.X - tornado.position.X, 0, position.Z - tornado.position.Z) / storm.radius
+		local pr, pf = rel:Dot(right), rel:Dot(forward)
+
+		-- Hook echo: an arc of rain curling from the tornado around behind it
+		local hookRadius = 0.10
+		local dr, df = pr + hookRadius, pf
+		local ring = math.sqrt(dr * dr + df * df)
+		local angle = math.atan2(df, dr)
+		if angle <= 0 then
+			local band = smooth(1 - math.abs(ring - hookRadius) / 0.05)
+			if band > 0.02 then
+				local along = -angle / math.pi
+				dbz = math.max(dbz, (36 + 20 * (1 - 0.4 * along)) * band * tornado.strength)
+			end
+		end
+
+		-- Debris signature: a small, extremely strong echo where the funnel is chewing up the ground
+		local debris = rel.Magnitude
+		if debris < 0.09 then
+			dbz = math.max(dbz, 40 + 36 * smooth(1 - debris / 0.09) * tornado.strength)
+		end
+	end
 
 	-- Fine line along the gust front
 	if zones.gust > 0.03 then

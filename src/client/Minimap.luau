@@ -125,6 +125,17 @@ function Minimap.start()
 		end
 	end
 
+    -- Marks the tornado on the radar: a pulsing ring over the debris signature
+	local debrisRing = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(16, 16),
+		BackgroundTransparency = 1,
+		Visible = false,
+		ZIndex = 4,
+	}, content)
+	new("UICorner", { CornerRadius = UDim.new(1, 0) }, debrisRing)
+	new("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 2 }, debrisRing)
+
 	-- Your rover: a needle that rotates around the center of the map
 	local needle = new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -403,6 +414,15 @@ function Minimap.start()
 		if radarTimer >= 1 / RADAR_RATE then
 			radarTimer = 0
 			updateRadar(storm, active)
+		end
+
+        -- Tornado ring
+		local tornado = StormInfo.tornado()
+		debrisRing.Visible = tornado.strength > 0.3
+		if debrisRing.Visible then
+			debrisRing.Position = UDim2.fromScale((tornado.position.X + half) / size, (tornado.position.Z + half) / size)
+			local pulse = 18 + math.sin(os.clock() * 6) * 3
+			debrisRing.Size = UDim2.fromOffset(pulse, pulse)
 		end
 
 		-- Off the map? Pin a pointer to the edge, aimed at the storm
