@@ -27,7 +27,7 @@ local MIN_GRIP = 0.45 -- fraction of normal grip left at full strength
 local RAIN_CORE_SLIP = 0.35 -- extra grip lost in the heavy rain core (on top of normal rain)
 
 -- Tornadoes
-local TORNADO_CHANCE = 0.25 -- chance that a storm produces a tornado (set to 1 while testing)
+local TORNADO_CHANCE = 1 -- chance that a storm produces a tornado (set to 1 while testing)
 local TORNADO_FORM = 6 -- seconds for the funnel to reach the ground
 local TORNADO_ROPE = 8 -- seconds for it to thin out and lift
 local TORNADO_WANDER = 25 -- how far it meanders from the wall cloud, in studs
