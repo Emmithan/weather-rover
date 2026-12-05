@@ -1,12 +1,11 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local WorldGen = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("WorldGen"))
 
 local MapData = {}
 
-MapData.size = 512
-MapData.detail = 0
-MapData.heights = {} -- 0 to 1 for each cell, row by row
-MapData.ready = false
+MapData.size = WorldGen.SIZE
+MapData.ready = true
 MapData.sites = {} -- { id, x, z }
 MapData.sitesReady = false
 MapData.collected = {} -- [siteId] = true once you've surveyed it
@@ -62,23 +61,7 @@ end
 
 -- Starts loading everything. Doesn't block, so call it first.
 function MapData.start()
-	-- Terrain heightmap from the server
-	task.spawn(function()
-		local data = ReplicatedStorage:GetAttribute("MapData")
-		while not data or data == "" do
-			ReplicatedStorage:GetAttributeChangedSignal("MapData"):Wait()
-			data = ReplicatedStorage:GetAttribute("MapData")
-		end
 
-		MapData.size = ReplicatedStorage:GetAttribute("MapSize") or 512
-		MapData.detail = ReplicatedStorage:GetAttribute("MapDetail") or 40
-		for i = 1, #data do
-			MapData.heights[i] = (string.byte(data, i) - 35) / 89
-		end
-
-		MapData.ready = true
-		MapData.loaded:Fire()
-	end)
 
 	-- Where the beacons are
 	task.spawn(function()

@@ -11,7 +11,7 @@ local ORBITERS = 3 -- swirling puffs per level
 local CHUNKS = 26 -- flying debris
 local DUST_PUFFS = 10 -- ground dust cloud
 
-local TOP_HEIGHT = 100 -- where the funnel meets the wall cloud
+local TOP_HEIGHT = 210 -- where the funnel meets the wall cloud
 local TOP_RADIUS = 30 -- width at the cloud
 local BOTTOM_RADIUS = 8 -- width at the ground
 local SHAKE_RANGE = 170 -- studs from the tornado where the camera starts to shake

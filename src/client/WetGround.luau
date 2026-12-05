@@ -6,8 +6,15 @@ local WetGround = {}
 -- How dark each material gets when the ground is soaked (1 = no change)
 local MATERIALS = {
 	{ material = Enum.Material.Grass, dark = 0.62 },
+	{ material = Enum.Material.LeafyGrass, dark = 0.62 },
+	{ material = Enum.Material.Ground, dark = 0.6 },
+	{ material = Enum.Material.Mud, dark = 0.75 },
 	{ material = Enum.Material.Rock, dark = 0.74 },
+	{ material = Enum.Material.Slate, dark = 0.76 },
 	{ material = Enum.Material.Sand, dark = 0.56 },
+	{ material = Enum.Material.Sandstone, dark = 0.7 },
+	{ material = Enum.Material.Limestone, dark = 0.78 },
+	{ material = Enum.Material.Salt, dark = 0.8 },
 }
 
 local CHANGE_STEP = 0.01 -- terrain colors are only updated when the dampness has moved this much

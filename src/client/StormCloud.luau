@@ -6,7 +6,7 @@ local StormInfo = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild(
 local StormCloud = {}
 
 local SEED = 11 -- change for a different cloud shape
-local CLOUD_BASE = 130 -- height of the underside, in studs
+local CLOUD_BASE = 240 -- height of the underside, in studs
 local SHAFT_BOTTOM = -90 -- rain columns reach below the terrain so they never end in mid-air
 
 local TONE_FORMING = Color3.fromRGB(150, 156, 166) -- puffs start out lighter and darken as the storm grows

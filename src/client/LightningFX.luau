@@ -6,7 +6,7 @@ local TweenService = game:GetService("TweenService")
 
 local LightningFX = {}
 
-local BOLT_TOP = 155 -- bolts start at the cloud base
+local BOLT_TOP = 245 -- bolts start at the cloud base
 local SOUND_SPEED = 300 -- studs per second, so thunder trails the flash
 local SEGMENTS = 14
 local JAGGED = 14 -- how far the bolt wanders sideways

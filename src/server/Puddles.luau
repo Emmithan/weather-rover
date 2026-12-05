@@ -7,8 +7,8 @@ local Puddles = {}
 
 -- Where puddles can form
 local SEED = 33 -- change for a different layout
-local COUNT = 90
-local MAP_LIMIT = 230 -- keep puddles inside the map edge
+local COUNT = 300
+local MAP_LIMIT = 1750 -- keep puddles inside the map edge
 local SITE_CLEAR = 10 -- keep ground around survey beacons clear
 local MIN_SPACING = 18 -- minimum distance between puddles
 local MIN_RADIUS = 3.5
@@ -29,6 +29,14 @@ local TICK = 0.5 -- seconds between updates
 local WET_TIME = 50 -- seconds of full storm to soak the ground
 local DRY_NIGHT = 260 -- seconds for soaked ground to dry at night
 local DRY_DAY = 120 -- ...and in full sun
+
+local PUDDLE_GROUND = {
+	[Enum.Material.Grass] = true,
+	[Enum.Material.LeafyGrass] = true,
+	[Enum.Material.Sand] = true,
+	[Enum.Material.Ground] = true,
+	[Enum.Material.Mud] = true,
+}
 
 local sites = {}
 local folder: Folder? = nil
@@ -89,7 +97,7 @@ function Puddles.create()
 	local taken = {}
 	local attempts = 0
 
-	while #sites < COUNT and attempts < 900 do
+	while #sites < COUNT and attempts < 6000 do
 		attempts += 1
 		local x = rng:NextNumber(-MAP_LIMIT, MAP_LIMIT)
 		local z = rng:NextNumber(-MAP_LIMIT, MAP_LIMIT)
@@ -117,7 +125,7 @@ function Puddles.create()
 		if not hit or hit.Normal.Y < FLAT then
 			continue
 		end
-		if hit.Material ~= Enum.Material.Grass and hit.Material ~= Enum.Material.Sand then
+		if not PUDDLE_GROUND[hit.Material] then
 			continue
 		end
 

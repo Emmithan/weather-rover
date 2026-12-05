@@ -1,5 +1,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
 
 local StormInfo = require(ReplicatedStorage.Shared.StormInfo)
 local World = require(script.Parent.World)
@@ -11,8 +12,8 @@ Storm.Struck = Instance.new("BindableEvent")
 
 -- Storm behavior (times are in seconds)
 local RADIUS = 240 -- how wide the storm is
-local SPEED = 5 -- how fast it drifts, in studs per second
-local START_DISTANCE = 330 -- how far from the map center it forms
+local SPEED = 8 -- how fast it drifts, in studs per second
+local START_DISTANCE = 600 -- how far from the map center it forms
 local FIRST_STORM_DELAY = 5 -- calm time before the first storm (original=5)
 local GAP_TIME = 75 -- calm time between storms
 local FORM_TIME = 35 -- storm builds up
@@ -84,11 +85,21 @@ function Storm.start()
 		end
 	end
 
-	-- Pick a random edge of the map and a path across it
+	-- Aim the storm at a random player, so storms happen where the action is
 	local function startNewStorm()
+		local target = Vector3.zero
+		local players = Players:GetPlayers()
+		if #players > 0 then
+			local player = players[rng:NextInteger(1, #players)]
+			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+			if root then
+				target = Vector3.new(root.Position.X, 0, root.Position.Z)
+			end
+		end
+
 		local angle = rng:NextNumber(0, math.pi * 2)
-		position = Vector3.new(math.cos(angle), 0, math.sin(angle)) * START_DISTANCE
-		local aim = Vector3.new(rng:NextNumber(-100, 100), 0, rng:NextNumber(-100, 100))
+		position = target + Vector3.new(math.cos(angle), 0, math.sin(angle)) * START_DISTANCE
+		local aim = target + Vector3.new(rng:NextNumber(-150, 150), 0, rng:NextNumber(-150, 150))
 		direction = (aim - position).Unit
 	end
 

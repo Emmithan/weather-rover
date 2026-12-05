@@ -7,6 +7,7 @@ local Weather = require(ReplicatedStorage.Shared.Weather)
 local StormInfo = require(ReplicatedStorage.Shared.StormInfo)
 local Upgrades = require(ReplicatedStorage.Shared.Upgrades)
 local Progress = require(script.Parent.Progress)
+local WorldGen = require(ReplicatedStorage.Shared.WorldGen)
 
 local Sites = {}
 
@@ -36,10 +37,10 @@ local function measure(position: Vector3, player: Player)
 	}
 end
 
-local SITE_COUNT = 12 --original = 12
+local SITE_COUNT = 40 --original = 12
 local COLLECT_RADIUS = 14 -- how close the rover must be, in studs
-local MIN_SPACING = 100 -- minimum distance between sites --original = 70
-local MAP_LIMIT = 420 -- keep sites away from the map edge --original = 210 for a 512 map size
+local MIN_SPACING = 260 -- minimum distance between sites --original = 70
+local MAP_LIMIT = 1750 -- keep sites away from the map edge --original = 210 for a 512 map size
 local SEED = 42 -- change for a different site layout --original seed = 42
 
 local sites = {}
@@ -51,13 +52,13 @@ function Sites.create()
 	folder.Name = "Sites"
 
 	local attempts = 0
-	while #sites < SITE_COUNT and attempts < 500 do
+	while #sites < SITE_COUNT and attempts < 5000 do
 		attempts += 1
 		local x = rng:NextNumber(-MAP_LIMIT, MAP_LIMIT)
 		local z = rng:NextNumber(-MAP_LIMIT, MAP_LIMIT)
 
 		-- Stay away from the rover's starting point at (0, -10)
-		local ok = Vector2.new(x, z + 10).Magnitude > 50
+		local ok = Vector2.new(x, z + 10).Magnitude > 50 and WorldGen.slopeAt(x, z) < 0.45
 
 		-- Stay away from other sites
 		for _, site in sites do

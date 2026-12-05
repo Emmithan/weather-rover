@@ -14,6 +14,9 @@ local Hull = require(script.Hull)
 local Recovery = require(script.Recovery)
 local Progress = require(script.Progress)
 
+-- Nobody spawns until the terrain exists, or they'd fall into the void
+Players.CharacterAutoLoads = false
+
 -- Channel the server uses to tell players about new readings
 local readingEvent = Instance.new("RemoteEvent")
 readingEvent.Name = "ReadingCollected"
@@ -115,3 +118,12 @@ Players.PlayerRemoving:Connect(function(player)
 	roverOf[player] = nil
 	slotOf[player] = nil
 end)
+
+-- Everything is built: open the doors
+ReplicatedStorage:SetAttribute("WorldReady", true)
+Players.CharacterAutoLoads = true
+for _, player in Players:GetPlayers() do
+	task.spawn(function()
+		player:LoadCharacter()
+	end)
+end

@@ -3,14 +3,17 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
-local StormInfo = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("StormInfo"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local StormInfo = require(Shared:WaitForChild("StormInfo"))
+local WorldGen = require(Shared:WaitForChild("WorldGen"))
 local MapData = require(script.Parent.MapData)
 
 local Minimap = {}
 
 local MAP_PIXELS = 180 -- size of the map on screen
-local NEAR_RADIUS = 150 -- studs from the center to the edge at normal zoom
-local FAR_RADIUS = 280 -- the same, when zoomed out with M
+local GRID = 40 -- terrain cells per side that are kept up to date around you
+local VIEW_CELLS = 36 -- cells across the visible map (the spare ones hide the scrolling at the edge)
+local LEVELS = { 8, 22, 56, 114 } -- studs per cell at each zoom level (press M); the last shows the whole map
 
 local RADAR_CELLS = 28 -- radar resolution: cells per side (lower is cheaper)
 local RADAR_COVER = 1.2 -- how far the radar reaches, as a multiple of the storm radius
@@ -21,15 +24,7 @@ local DARK = Color3.fromRGB(15, 20, 28)
 local OUTLINE = Color3.fromRGB(10, 14, 20)
 local GRAY = Color3.fromRGB(110, 118, 128)
 local STORM = Color3.fromRGB(255, 110, 70)
-
--- Terrain colors from low ground to high peaks
-local STOPS = {
-	{ 0.00, Color3.fromRGB(176, 160, 110) },
-	{ 0.22, Color3.fromRGB(96, 138, 74) },
-	{ 0.60, Color3.fromRGB(70, 104, 62) },
-	{ 0.78, Color3.fromRGB(120, 118, 114) },
-	{ 1.00, Color3.fromRGB(215, 218, 222) },
-}
+local VOID = Color3.fromRGB(18, 22, 28)
 
 -- Radar colors by reflectivity (dBZ). Each color starts at its number, like a real radar display.
 local RAMP = {
@@ -54,16 +49,6 @@ local function new(class: string, props, parent: Instance?)
 	return instance
 end
 
-local function terrainColor(t: number): Color3
-	for i = 2, #STOPS do
-		if t <= STOPS[i][1] then
-			local a, b = STOPS[i - 1], STOPS[i]
-			return a[2]:Lerp(b[2], (t - a[1]) / (b[1] - a[1]))
-		end
-	end
-	return STOPS[#STOPS][2]
-end
-
 -- The radar color for a reflectivity, or nil when there's nothing to show
 local function radarColor(dbz: number): Color3?
 	local color = nil
@@ -79,6 +64,10 @@ end
 
 function Minimap.start()
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+	local size = WorldGen.SIZE
+	local half = size / 2
+	local halfGrid = GRID / 2
+
 	local gui = new("ScreenGui", { Name = "Minimap", ResetOnSpawn = false }, playerGui)
 
 	-- Sits above the barometer panel, bottom right
@@ -95,37 +84,43 @@ function Minimap.start()
 	local clip = new("Frame", {
 		Position = UDim2.fromOffset(4, 4),
 		Size = UDim2.fromOffset(MAP_PIXELS, MAP_PIXELS),
-		BackgroundColor3 = Color3.fromRGB(24, 30, 38),
+		BackgroundColor3 = VOID,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 	}, frame)
 
-	-- The whole map: terrain, beacons and radar. It slides and scales under the clip window.
+	-- Zoom state
+	local level = 1
+	local wantedLevel = 1
+	local cell = LEVELS[1]
+	local px = MAP_PIXELS / (VIEW_CELLS * cell) -- screen pixels per stud
+
+	-- The whole map, sized for the current zoom. It slides under the clip window.
 	local content = new("Frame", {
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		Size = UDim2.fromOffset(MAP_PIXELS, MAP_PIXELS),
+		Size = UDim2.fromOffset(size * px, size * px),
 	}, clip)
 
 	-- Radar: a grid of colored cells that follows the storm
 	local cells = {}
 	for row = 1, RADAR_CELLS do
 		for col = 1, RADAR_CELLS do
-			local cell = new("Frame", {
+			local radarCell = new("Frame", {
 				AnchorPoint = Vector2.new(0.5, 0.5),
 				BorderSizePixel = 0,
 				Visible = false,
 				ZIndex = 3,
 			}, content)
 			table.insert(cells, {
-				frame = cell,
+				frame = radarCell,
 				u = (col - 0.5) / RADAR_CELLS * 2 - 1, -- -1 to 1 across the radar
 				v = (row - 0.5) / RADAR_CELLS * 2 - 1,
 			})
 		end
 	end
 
-    -- Marks the tornado on the radar: a pulsing ring over the debris signature
+	-- Marks the tornado on the radar: a pulsing ring over the debris signature
 	local debrisRing = new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Size = UDim2.fromOffset(16, 16),
@@ -196,11 +191,11 @@ function Minimap.start()
 		ZIndex = 8,
 	}, clip)
 
-	new("TextLabel", {
+	local zoomLabel = new("TextLabel", {
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.new(0, 4, 1, -2),
-		Size = UDim2.fromOffset(80, 12),
+		Size = UDim2.fromOffset(110, 12),
 		Font = Enum.Font.GothamMedium,
 		TextSize = 10,
 		TextColor3 = Color3.new(1, 1, 1),
@@ -254,63 +249,97 @@ function Minimap.start()
 		end
 	end
 
-	local markers = {}
-	local builtSites = false
-	local zoomedOut = false
-	local viewRadius = NEAR_RADIUS
-	local appliedRadius = -1
-	local radarTimer = 0
-	local radarShown = false
+	-- Terrain: a ring of GRID x GRID frames that always covers the area around you.
+	-- Moving only re-colors the frames on the edge you're heading toward.
+	local slots = {}
+	local built = false
+	local windowI: number? = nil
+	local windowJ: number? = nil
+	local caches = {}
+	for index = 1, #LEVELS do
+		caches[index] = {}
+	end
 
-	-- Paints the terrain a few rows at a time so the game doesn't hitch
-	local function buildTerrain()
-		local n = MapData.detail
-		local heights = MapData.heights
-		if n < 2 or #heights ~= n * n then
-			warn("[Minimap] Map data is missing or the wrong size")
-			return
+	local function colorFor(i: number, j: number): Color3
+		local cache = caches[level]
+		local key = (i + 3000) * 6000 + (j + 3000)
+		local cached = cache[key]
+		if cached then
+			return cached
 		end
 
-		for row = 1, n do
-			for col = 1, n do
-				local height = heights[(row - 1) * n + col]
-				local northWest = heights[(math.max(row - 1, 1) - 1) * n + math.max(col - 1, 1)]
-				-- Slopes facing the north-west light are brighter, the others darker
-				local shade = math.clamp(1 + (height - northWest) * 5, 0.75, 1.25)
-				local base = terrainColor(height)
+		local x, z = (i + 0.5) * cell, (j + 0.5) * cell
+		local color
+		if math.abs(x) >= half or math.abs(z) >= half then
+			color = VOID
+		else
+			local height, biome = WorldGen.sample(x, z)
+			local base = WorldGen.mapColor(height, biome)
+			-- Slopes facing the north-west light are brighter, the others darker
+			local shade = math.clamp(1 + (height - WorldGen.heightAt(x - cell, z - cell)) / cell * 1.4, 0.72, 1.3)
+			color = Color3.new(math.min(base.R * shade, 1), math.min(base.G * shade, 1), math.min(base.B * shade, 1))
+		end
 
-				new("Frame", {
-					Position = UDim2.fromScale((col - 1) / n, (row - 1) / n),
-					Size = UDim2.fromScale(1 / n + 0.006, 1 / n + 0.006),
-					BackgroundColor3 = Color3.new(
-						math.min(base.R * shade, 1),
-						math.min(base.G * shade, 1),
-						math.min(base.B * shade, 1)
-					),
-					BorderSizePixel = 0,
-					ZIndex = 1,
-				}, content)
-			end
-			if row % 4 == 0 then
-				task.wait()
+		cache[key] = color
+		return color
+	end
+
+	local function assign(slot, i: number, j: number)
+		slot.i, slot.j = i, j
+		slot.frame.Position = UDim2.fromScale((i * cell + half) / size, (j * cell + half) / size)
+		slot.frame.BackgroundColor3 = colorFor(i, j)
+	end
+
+	local function updateWindow(centerI: number, centerJ: number)
+		windowI, windowJ = centerI, centerJ
+		local minI, minJ = centerI - halfGrid, centerJ - halfGrid
+		for _, slot in slots do
+			local i = minI + (slot.a - minI) % GRID
+			local j = minJ + (slot.b - minJ) % GRID
+			if slot.i ~= i or slot.j ~= j then
+				assign(slot, i, j)
 			end
 		end
 	end
 
-	task.spawn(function()
-		if not MapData.ready then
-			MapData.loaded.Event:Wait()
+	local function setLevel(newLevel: number)
+		level = newLevel
+		cell = LEVELS[level]
+		px = MAP_PIXELS / (VIEW_CELLS * cell)
+		content.Size = UDim2.fromOffset(size * px, size * px)
+		zoomLabel.Text = string.format("[M] %d STUDS WIDE", VIEW_CELLS * cell)
+
+		local scale = cell / size * 1.05 -- a little overlap hides seams between cells
+		for _, slot in slots do
+			slot.frame.Size = UDim2.fromScale(scale, scale)
+			slot.i, slot.j = nil, nil -- forces every cell to be re-placed
 		end
-		buildTerrain()
+		windowI, windowJ = nil, nil
+	end
+
+	task.spawn(function()
+		for row = 0, GRID - 1 do
+			for col = 0, GRID - 1 do
+				local cellFrame = new("Frame", { BorderSizePixel = 0, BackgroundColor3 = VOID, ZIndex = 1 }, content)
+				table.insert(slots, { frame = cellFrame, a = col, b = row })
+			end
+			if row % 5 == 4 then
+				task.wait()
+			end
+		end
+		setLevel(level)
+		built = true
 	end)
 
+	-- Beacons
+	local markers = {}
+	local builtSites = false
 	local function buildSites()
 		builtSites = true
-		local size = MapData.size
 		for _, site in MapData.sites do
 			local diamond = new("Frame", {
 				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.fromScale((site.x + size / 2) / size, (site.z + size / 2) / size),
+				Position = UDim2.fromScale((site.x + half) / size, (site.z + half) / size),
 				Size = UDim2.fromOffset(9, 9),
 				Rotation = 45,
 				BackgroundColor3 = CYAN,
@@ -323,13 +352,14 @@ function Minimap.start()
 	end
 
 	-- Samples the storm's reflectivity across a grid and colors the radar cells
+	local radarShown = false
 	local function updateRadar(storm, active: boolean)
 		if not active then
 			if radarShown then
 				radarShown = false
 				legend.Visible = false
-				for _, cell in cells do
-					cell.frame.Visible = false
+				for _, radarCell in cells do
+					radarCell.frame.Visible = false
 				end
 			end
 			return
@@ -338,62 +368,58 @@ function Minimap.start()
 		radarShown = true
 		legend.Visible = true
 
-		local size = MapData.size
-		local half = size / 2
 		local reach = storm.radius * RADAR_COVER
 		local cellSize = reach * 2 / RADAR_CELLS / size * 1.08 -- a little overlap hides gaps
 
-		for _, cell in cells do
-			local x = storm.center.X + cell.u * reach
-			local z = storm.center.Z + cell.v * reach
+		for _, radarCell in cells do
+			local x = storm.center.X + radarCell.u * reach
+			local z = storm.center.Z + radarCell.v * reach
 			local dbz = StormInfo.reflectivity(Vector3.new(x, 0, z), storm)
 			local color = radarColor(dbz)
 
 			if color then
-				cell.frame.Visible = true
-				cell.frame.Position = UDim2.fromScale((x + half) / size, (z + half) / size)
-				cell.frame.Size = UDim2.fromScale(cellSize, cellSize)
-				cell.frame.BackgroundColor3 = color
-				cell.frame.BackgroundTransparency = if dbz < 20 then 0.45 elseif dbz < 35 then 0.25 else 0.08
+				radarCell.frame.Visible = true
+				radarCell.frame.Position = UDim2.fromScale((x + half) / size, (z + half) / size)
+				radarCell.frame.Size = UDim2.fromScale(cellSize, cellSize)
+				radarCell.frame.BackgroundColor3 = color
+				radarCell.frame.BackgroundTransparency = if dbz < 20 then 0.45 elseif dbz < 35 then 0.25 else 0.08
 			else
-				cell.frame.Visible = false
+				radarCell.frame.Visible = false
 			end
 		end
 	end
 
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if not processed and input.KeyCode == Enum.KeyCode.M then
-			zoomedOut = not zoomedOut
+			wantedLevel = wantedLevel % #LEVELS + 1
 		end
 	end)
 
+	local radarTimer = 0
+
 	RunService.RenderStepped:Connect(function(dt)
-		if not MapData.ready then
-			return
-		end
 		if not builtSites and MapData.sitesReady then
 			buildSites()
 		end
-
-		local size = MapData.size
-		local half = size / 2
-		local position = MapData.playerPosition()
-
-		-- Zoom smoothly between the two views
-		local targetRadius = if zoomedOut then FAR_RADIUS else NEAR_RADIUS
-		viewRadius += (targetRadius - viewRadius) * math.min(dt * 8, 1)
-		local px = MAP_PIXELS / (2 * viewRadius) -- screen pixels per stud
-
-		if math.abs(viewRadius - appliedRadius) > 0.01 then
-			appliedRadius = viewRadius
-			content.Size = UDim2.fromOffset(size * px, size * px)
+		if built and wantedLevel ~= level then
+			setLevel(wantedLevel)
 		end
+
+		local position = MapData.playerPosition()
 
 		-- Slide the map so you stay in the center
 		content.Position = UDim2.fromOffset(
 			MAP_PIXELS / 2 - (position.X + half) * px,
 			MAP_PIXELS / 2 - (position.Z + half) * px
 		)
+
+		if built then
+			local centerI = math.floor(position.X / cell)
+			local centerJ = math.floor(position.Z / cell)
+			if centerI ~= windowI or centerJ ~= windowJ then
+				updateWindow(centerI, centerJ)
+			end
+		end
 
 		needle.Rotation = MapData.roverHeading()
 
@@ -416,7 +442,7 @@ function Minimap.start()
 			updateRadar(storm, active)
 		end
 
-        -- Tornado ring
+		-- Tornado ring
 		local tornado = StormInfo.tornado()
 		debrisRing.Visible = tornado.strength > 0.3
 		if debrisRing.Visible then

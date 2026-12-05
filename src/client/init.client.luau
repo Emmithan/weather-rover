@@ -1,3 +1,4 @@
+local Loading = require(script.Loading)
 local HUD = require(script.HUD)
 local StormWarning = require(script.StormWarning)
 local StormVisuals = require(script.StormVisuals)
@@ -19,6 +20,7 @@ local Minimap = require(script.Minimap)
 local Compass = require(script.Compass)
 
 -- Storm modules first: HUD.start() waits for the world to finish building
+Loading.start()
 StormWarning.start()
 StormVisuals.start()
 StormCloud.start()
