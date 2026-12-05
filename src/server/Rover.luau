@@ -1,3 +1,4 @@
+local RoverBody = require(script.Parent.RoverBody)
 local Rover = {}
 
 local WHEEL_RADIUS = 1.5
@@ -15,11 +16,16 @@ local DAMPING_RATIO = 0.5 -- 0 = bouncy forever, 1 = no bounce at all
 local PAYLOAD_MASS = 20 -- rough weight of the driver, included in spring calculations
 local SHOW_SPRINGS = false -- set to true to see the springs while debugging
 
+local SPAN = 4.5 -- distance from the middle wheels to the front and rear wheels
+local MID_GRIP = 0.6 -- middle wheels grip less, so the rover can still turn (1 = same as the others)
+
 local WHEELS = {
-	{ name = "FrontLeft", offset = Vector3.new(-3.6, 0, -3) },
-	{ name = "BackLeft", offset = Vector3.new(-3.6, 0, 3) },
-	{ name = "FrontRight", offset = Vector3.new(3.6, 0, -3) },
-	{ name = "BackRight", offset = Vector3.new(3.6, 0, 3) },
+	{ name = "FrontLeft", offset = Vector3.new(-3.6, 0, -SPAN), grip = 1 },
+	{ name = "MidLeft", offset = Vector3.new(-3.6, 0, 0), grip = MID_GRIP },
+	{ name = "BackLeft", offset = Vector3.new(-3.6, 0, SPAN), grip = 1 },
+	{ name = "FrontRight", offset = Vector3.new(3.6, 0, -SPAN), grip = 1 },
+	{ name = "MidRight", offset = Vector3.new(3.6, 0, 0), grip = MID_GRIP },
+	{ name = "BackRight", offset = Vector3.new(3.6, 0, SPAN), grip = 1 },
 }
 
 -- Rotates an attachment so its slide axis points straight down
@@ -32,7 +38,7 @@ function Rover.spawn(spawnCFrame: CFrame): Model
 	-- Body
 	local chassis = Instance.new("Part")
 	chassis.Name = "Chassis"
-	chassis.Size = Vector3.new(6, 1, 8)
+	chassis.Size = Vector3.new(6, 1, 8 + RoverBody.STRETCH * 2)
 	chassis.Color = Color3.fromRGB(200, 200, 205)
 	chassis.CFrame = spawnCFrame
 	chassis.Parent = model
@@ -75,7 +81,7 @@ function Rover.spawn(spawnCFrame: CFrame): Model
 		wheel.Shape = Enum.PartType.Cylinder
 		wheel.Size = Vector3.new(1, WHEEL_RADIUS * 2, WHEEL_RADIUS * 2)
 		wheel.Color = Color3.fromRGB(40, 40, 40)
-		wheel.CustomPhysicalProperties = PhysicalProperties.new(1, WHEEL_GRIP, 0, 100, 1)
+		wheel.CustomPhysicalProperties = PhysicalProperties.new(1, WHEEL_GRIP * info.grip, 0, 100, 1)
 		wheel.CFrame = spawnCFrame * CFrame.new(hubPosition)
 		wheel.Parent = model
 
@@ -146,6 +152,9 @@ function Rover.spawn(spawnCFrame: CFrame): Model
 		spring.Stiffness = stiffness
 		spring.Damping = damping
 	end
+
+	-- The body goes on last, so it doesn't count toward the spring calculation above
+	RoverBody.build(model)
 
 	model.Parent = workspace
 	return model
