@@ -9,8 +9,10 @@ local Storm = require(script.Parent.Storm)
 local Hull = {}
 
 -- Storm damage: starts once you're well inside, and grows toward the core
+-- Storm damage: starts once you're well inside, and grows toward the core
 local STORM_THRESHOLD = 0.3 -- storm exposure where damage begins (0 to 1)
-local MAX_STORM_DPS = 4 -- damage per second at the very center, at full strength
+local MAX_STORM_DPS = 2 -- damage per second at the very center, at full strength
+local HAIL_DPS = 7 -- damage per second at the center of the hail core
 
 -- Lightning damage: the closer the strike, the worse it is
 local STRIKE_RADIUS = 30 -- studs
@@ -136,6 +138,8 @@ function Hull.attach(rover: Model, onDestroyed: (Player?) -> ())
 
 		local exposure = StormInfo.intensityAt(chassis.Position)
 		local stormDamage = MAX_STORM_DPS * math.clamp((exposure - STORM_THRESHOLD) / (1 - STORM_THRESHOLD), 0, 1)
+		local zones = StormInfo.zones(chassis.Position)
+		stormDamage += HAIL_DPS * math.clamp((zones.hail - 0.1) / 0.9, 0, 1)
 
 		if stormDamage > 0 then
 			damage(stormDamage * dt)

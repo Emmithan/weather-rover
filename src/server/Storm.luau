@@ -23,6 +23,7 @@ local BREW_TIME = 45 -- pressure starts falling this many seconds before a storm
 -- Effects on the rover
 local WIND_ACCEL = 28 -- sideways push at full strength (gravity is 196)
 local MIN_GRIP = 0.45 -- fraction of normal grip left at full strength
+local RAIN_CORE_SLIP = 0.35 -- extra grip lost in the heavy rain core (on top of normal rain)
 
 -- Lightning
 local STRIKE_MIN_GAP = 2.5 -- shortest wait between strikes (seconds), at full strength
@@ -120,10 +121,20 @@ function Storm.start()
 			if nextStrike <= 0 then
 				nextStrike = rng:NextNumber(STRIKE_MIN_GAP, STRIKE_MAX_GAP) / intensity
 
-				local angle = rng:NextNumber(0, math.pi * 2)
-				local distance = RADIUS * 0.8 * math.sqrt(rng:NextNumber())
-				local x = position.X + math.cos(angle) * distance
-				local z = position.Z + math.sin(angle) * distance
+				local x, z
+				if rng:NextNumber() < 0.6 then
+					-- Most strikes hit around the updraft, where the storm is strongest
+					local core = StormInfo.zoneCenter("updraft", { center = position, direction = direction, radius = RADIUS })
+					local angle = rng:NextNumber(0, math.pi * 2)
+					local distance = RADIUS * 0.3 * math.sqrt(rng:NextNumber())
+					x = core.X + math.cos(angle) * distance
+					z = core.Z + math.sin(angle) * distance
+				else
+					local angle = rng:NextNumber(0, math.pi * 2)
+					local distance = RADIUS * 0.8 * math.sqrt(rng:NextNumber())
+					x = position.X + math.cos(angle) * distance
+					z = position.Z + math.sin(angle) * distance
+				end
 				local strikePosition = Vector3.new(x, World.heightAt(x, z), z)
 				strikeEvent:FireAllClients(strikePosition)
 				Storm.Struck:Fire(strikePosition)
@@ -174,12 +185,18 @@ function Storm.affect(rover: Model)
 		local storm = StormInfo.get()
 		local exposure = StormInfo.intensityAt(chassis.Position, storm)
 
-		-- Wind comes in gusts that rise and fall
-		local gust = math.clamp(0.7 + math.noise(os.clock() * 0.4, 3.7) * 1.2, 0.2, 1.3)
-		wind.Force = storm.direction * WIND_ACCEL * gust * exposure * chassis.AssemblyMass
+		local zones = StormInfo.zones(chassis.Position, storm)
 
-		-- Rain makes the wheels slippery
+		-- Wind comes in gusts, swirls around the updraft, and surges at the gust front
+		local gust = math.clamp(0.7 + math.noise(os.clock() * 0.4, 3.7) * 1.2, 0.2, 1.3)
+		local swirl = zones.updraft * math.sin(os.clock() * 0.9) * 1.3
+		local windDirection = CFrame.Angles(0, swirl, 0):VectorToWorldSpace(storm.direction)
+		local strength = exposure + zones.updraft * 0.6 + zones.gust * 1.0
+		wind.Force = windDirection * WIND_ACCEL * gust * strength * chassis.AssemblyMass
+
+		-- Rain makes the wheels slippery, and the heavy rain core makes it much worse
 		for _, wheel in wheels do
+			local targetGrip = wheel.baseGrip * (1 - (1 - MIN_GRIP) * exposure) * (1 - RAIN_CORE_SLIP * zones.rain)
 			local targetGrip = wheel.baseGrip * (1 - (1 - MIN_GRIP) * exposure)
 			if math.abs(targetGrip - wheel.currentGrip) > 0.02 then
 				wheel.currentGrip = targetGrip

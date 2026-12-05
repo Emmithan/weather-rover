@@ -97,8 +97,17 @@ function StormWarning.start()
 			closing = storm.direction:Dot(-toStorm.Unit)
 		end
 
+		local zones = StormInfo.zones(position, storm)
 		local status, color
-		if exposure > 0.25 then
+		if zones.hail > 0.3 then
+			status, color = "HAIL CORE", DANGER
+		elseif zones.updraft > 0.3 then
+			status, color = "UPDRAFT - VIOLENT WIND", DANGER
+		elseif zones.rain > 0.3 then
+			status, color = "HEAVY RAIN CORE", DANGER
+		elseif zones.gust > 0.3 then
+			status, color = "GUST FRONT", DANGER
+		elseif exposure > 0.25 then
 			status, color = "IN THE STORM", DANGER
 		elseif edge <= 0 then
 			status, color = "STORM EDGE", DANGER

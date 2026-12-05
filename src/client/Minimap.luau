@@ -12,6 +12,10 @@ local MAP_PIXELS = 180 -- size of the map on screen
 local NEAR_RADIUS = 150 -- studs from the center to the edge at normal zoom
 local FAR_RADIUS = 280 -- the same, when zoomed out with M
 
+local RADAR_CELLS = 28 -- radar resolution: cells per side (lower is cheaper)
+local RADAR_COVER = 1.2 -- how far the radar reaches, as a multiple of the storm radius
+local RADAR_RATE = 8 -- radar refreshes per second
+
 local CYAN = Color3.fromRGB(0, 220, 255)
 local DARK = Color3.fromRGB(15, 20, 28)
 local OUTLINE = Color3.fromRGB(10, 14, 20)
@@ -25,6 +29,19 @@ local STOPS = {
 	{ 0.60, Color3.fromRGB(70, 104, 62) },
 	{ 0.78, Color3.fromRGB(120, 118, 114) },
 	{ 1.00, Color3.fromRGB(215, 218, 222) },
+}
+
+-- Radar colors by reflectivity (dBZ). Each color starts at its number, like a real radar display.
+local RAMP = {
+	{ 10, Color3.fromRGB(70, 190, 235) },
+	{ 20, Color3.fromRGB(40, 225, 60) },
+	{ 30, Color3.fromRGB(0, 150, 0) },
+	{ 35, Color3.fromRGB(250, 240, 0) },
+	{ 42, Color3.fromRGB(240, 170, 0) },
+	{ 50, Color3.fromRGB(250, 40, 20) },
+	{ 58, Color3.fromRGB(170, 0, 0) },
+	{ 65, Color3.fromRGB(240, 0, 240) },
+	{ 72, Color3.fromRGB(255, 255, 255) },
 }
 
 -- Makes an instance, sets its properties, and parents it
@@ -45,6 +62,19 @@ local function terrainColor(t: number): Color3
 		end
 	end
 	return STOPS[#STOPS][2]
+end
+
+-- The radar color for a reflectivity, or nil when there's nothing to show
+local function radarColor(dbz: number): Color3?
+	local color = nil
+	for _, step in RAMP do
+		if dbz >= step[1] then
+			color = step[2]
+		else
+			break
+		end
+	end
+	return color
 end
 
 function Minimap.start()
@@ -70,23 +100,30 @@ function Minimap.start()
 		ClipsDescendants = true,
 	}, frame)
 
-	-- The whole map: terrain, beacons and storm. It slides and scales under the clip window.
+	-- The whole map: terrain, beacons and radar. It slides and scales under the clip window.
 	local content = new("Frame", {
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		Size = UDim2.fromOffset(MAP_PIXELS, MAP_PIXELS),
 	}, clip)
 
-	local stormCircle = new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		BackgroundColor3 = STORM,
-		BackgroundTransparency = 0.8,
-		BorderSizePixel = 0,
-		Visible = false,
-		ZIndex = 2,
-	}, content)
-	new("UICorner", { CornerRadius = UDim.new(1, 0) }, stormCircle)
-	new("UIStroke", { Color = STORM, Thickness = 2, Transparency = 0.2 }, stormCircle)
+	-- Radar: a grid of colored cells that follows the storm
+	local cells = {}
+	for row = 1, RADAR_CELLS do
+		for col = 1, RADAR_CELLS do
+			local cell = new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				BorderSizePixel = 0,
+				Visible = false,
+				ZIndex = 3,
+			}, content)
+			table.insert(cells, {
+				frame = cell,
+				u = (col - 0.5) / RADAR_CELLS * 2 - 1, -- -1 to 1 across the radar
+				v = (row - 0.5) / RADAR_CELLS * 2 - 1,
+			})
+		end
+	end
 
 	-- Your rover: a needle that rotates around the center of the map
 	local needle = new("Frame", {
@@ -162,11 +199,57 @@ function Minimap.start()
 		ZIndex = 8,
 	}, clip)
 
+	-- dBZ legend, shown while a storm is on the radar
+	local legend = new("Frame", {
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -4, 1, -4),
+		Size = UDim2.fromOffset(34, #RAMP * 7 + 14),
+		BackgroundTransparency = 1,
+		Visible = false,
+		ZIndex = 8,
+	}, clip)
+	new("TextLabel", {
+		BackgroundTransparency = 1,
+		Size = UDim2.fromOffset(34, 12),
+		Font = Enum.Font.GothamBold,
+		TextSize = 10,
+		TextColor3 = Color3.new(1, 1, 1),
+		TextStrokeTransparency = 0.3,
+		Text = "dBZ",
+		ZIndex = 8,
+	}, legend)
+	for index, step in RAMP do
+		local y = 14 + (#RAMP - index) * 7
+		new("Frame", {
+			Position = UDim2.fromOffset(24, y),
+			Size = UDim2.fromOffset(10, 7),
+			BackgroundColor3 = step[2],
+			BorderSizePixel = 0,
+			ZIndex = 8,
+		}, legend)
+		if index == 1 or index == 4 or index == 6 or index == 8 then
+			new("TextLabel", {
+				BackgroundTransparency = 1,
+				Position = UDim2.fromOffset(0, y - 2),
+				Size = UDim2.fromOffset(22, 10),
+				Font = Enum.Font.Gotham,
+				TextSize = 9,
+				TextColor3 = Color3.new(1, 1, 1),
+				TextStrokeTransparency = 0.3,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				Text = tostring(step[1]),
+				ZIndex = 8,
+			}, legend)
+		end
+	end
+
 	local markers = {}
 	local builtSites = false
 	local zoomedOut = false
 	local viewRadius = NEAR_RADIUS
 	local appliedRadius = -1
+	local radarTimer = 0
+	local radarShown = false
 
 	-- Paints the terrain a few rows at a time so the game doesn't hitch
 	local function buildTerrain()
@@ -221,10 +304,49 @@ function Minimap.start()
 				Rotation = 45,
 				BackgroundColor3 = CYAN,
 				BorderSizePixel = 0,
-				ZIndex = 3,
+				ZIndex = 4,
 			}, content)
 			new("UIStroke", { Color = OUTLINE, Thickness = 1 }, diamond)
 			markers[site.id] = { frame = diamond, done = false }
+		end
+	end
+
+	-- Samples the storm's reflectivity across a grid and colors the radar cells
+	local function updateRadar(storm, active: boolean)
+		if not active then
+			if radarShown then
+				radarShown = false
+				legend.Visible = false
+				for _, cell in cells do
+					cell.frame.Visible = false
+				end
+			end
+			return
+		end
+
+		radarShown = true
+		legend.Visible = true
+
+		local size = MapData.size
+		local half = size / 2
+		local reach = storm.radius * RADAR_COVER
+		local cellSize = reach * 2 / RADAR_CELLS / size * 1.08 -- a little overlap hides gaps
+
+		for _, cell in cells do
+			local x = storm.center.X + cell.u * reach
+			local z = storm.center.Z + cell.v * reach
+			local dbz = StormInfo.reflectivity(Vector3.new(x, 0, z), storm)
+			local color = radarColor(dbz)
+
+			if color then
+				cell.frame.Visible = true
+				cell.frame.Position = UDim2.fromScale((x + half) / size, (z + half) / size)
+				cell.frame.Size = UDim2.fromScale(cellSize, cellSize)
+				cell.frame.BackgroundColor3 = color
+				cell.frame.BackgroundTransparency = if dbz < 20 then 0.45 elseif dbz < 35 then 0.25 else 0.08
+			else
+				cell.frame.Visible = false
+			end
 		end
 	end
 
@@ -273,16 +395,14 @@ function Minimap.start()
 			end
 		end
 
-		-- The storm
+		-- The storm on radar
 		local storm = StormInfo.get()
-		local active = storm.phase ~= "calm" and storm.intensity > 0.01
+		local active = storm.phase ~= "calm" and storm.intensity > 0.02
 
-		stormCircle.Visible = active
-		if active then
-			local diameter = storm.radius * 2 / size
-			stormCircle.Size = UDim2.fromScale(diameter, diameter)
-			stormCircle.Position = UDim2.fromScale((storm.center.X + half) / size, (storm.center.Z + half) / size)
-			stormCircle.BackgroundTransparency = 0.88 - 0.28 * storm.intensity
+		radarTimer += dt
+		if radarTimer >= 1 / RADAR_RATE then
+			radarTimer = 0
+			updateRadar(storm, active)
 		end
 
 		-- Off the map? Pin a pointer to the edge, aimed at the storm
