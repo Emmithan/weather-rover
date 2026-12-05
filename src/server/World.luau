@@ -40,7 +40,7 @@ function World.generate()
 	spawn.Transparency = 1
 	spawn.CanCollide = false
 	spawn.Size = Vector3.new(6, 1, 6)
-	spawn.Position = Vector3.new(0, 80, 0)
+	spawn.Position = Vector3.new(0, 150, 0)
 	spawn.Parent = workspace
 
 	local terrain = workspace.Terrain
