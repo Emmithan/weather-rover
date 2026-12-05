@@ -14,13 +14,13 @@ local MASTER_VOLUME = 1 -- turns the whole storm mix up or down
 -- Paste Toolbox asset ids between the quotes ("rbxassetid://6345452980"). Blank = that layer stays off.
 -- volume is the loudest that layer ever gets (0 to 1).
 local LAYERS = {
-	wind = { id = "rbxassetid://6345454295", volume = 0.6 },
+	wind = { id = "rbxassetid://93035214379043", volume = 0.6 },
 	rainLight = { id = "rbxassetid://1516791621", volume = 0.5 },
 	rainHeavy = { id = "rbxassetid://5911952995", volume = 0.8 },
 	hail = { id = "rbxassetid://362397322", volume = 0.7 },
 	rumble = { id = "rbxassetid://6345452980", volume = 0.6 },
 	tornado = { id = "rbxassetid://9139693106", volume = 1.0 },
-	siren = { id = "rbxassetid://6343787402", volume = 0.35 },
+	siren = { id = "rbxassetid://6343787402", volume = 0.5 },
 }
 
 -- One-shot sounds for when the rover is hit. Add as many as you like.
