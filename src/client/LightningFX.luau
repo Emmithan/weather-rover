@@ -6,9 +6,6 @@ local TweenService = game:GetService("TweenService")
 
 local LightningFX = {}
 
--- Paste a thunder sound ID here (see the notes below the code). Leave it empty for silent lightning.
-local THUNDER_SOUND_ID = "rbxassetid://1079408535"
-
 local BOLT_TOP = 155 -- bolts start at the cloud base
 local SOUND_SPEED = 300 -- studs per second, so thunder trails the flash
 local SEGMENTS = 14
@@ -148,14 +145,13 @@ function LightningFX.strike(ground: Vector3)
 			sound.Parent = SoundService
 			sound:Play()
 			Debris:AddItem(sound, 15)
-			print(RANDOM_LIGHTNING_STRIKE_SOUND)
 		end)
 	end
 
 	-- Select a random thunder sound effect and play it
 	local RANDOM_THUNDER_SOUND = THUNDER_SOUND_EFFECTS[math.random(1, #THUNDER_SOUND_EFFECTS)]
 	if RANDOM_THUNDER_SOUND then
-			task.delay(distance / SOUND_SPEED, function()
+			task.delay(distance / SOUND_SPEED + 0.35 + distance / 1200, function()
 			local sound = Instance.new("Sound")
 			sound.SoundId = RANDOM_THUNDER_SOUND
 			sound.Volume = math.clamp(5 - distance / 200, 0.3, 3)
