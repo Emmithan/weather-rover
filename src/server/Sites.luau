@@ -80,7 +80,7 @@ function Sites.create()
 			beacon.CanCollide = false
 			beacon.CastShadow = false
 			beacon.Material = Enum.Material.Neon
-			beacon.Color = Color3.fromRGB(0, 220, 255)
+			beacon.Color = Color3.fromRGB(0, 195, 255)
 			beacon.Parent = folder
 
 			local glow = Instance.new("PointLight")

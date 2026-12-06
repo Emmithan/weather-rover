@@ -101,6 +101,7 @@ function HUD.start()
 		local beacon = sitesFolder:FindFirstChild("Site_" .. reading.siteId)
 		if beacon then
 			beacon.Color = Color3.fromRGB(110, 110, 110)
+			beacon.Transparency = 0.75
 			local glow = beacon:FindFirstChildOfClass("PointLight")
 			if glow then
 				glow.Enabled = false
