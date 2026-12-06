@@ -122,7 +122,7 @@ function RoverBody.build(model: Model)
 		spot.Range = 60
 		spot.Angle = 70
 		spot.Brightness = 4
-		spot.Shadows = false
+		spot.Shadows = true
 		spot.Enabled = false
 		spot.Parent = lamp
 
@@ -173,7 +173,7 @@ function RoverBody.build(model: Model)
 	beaconLight.Color = BEACON_ON
 	beaconLight.Range = 14
 	beaconLight.Brightness = 2
-	beaconLight.Shadows = false
+	beaconLight.Shadows = true
 	beaconLight.Enabled = false
 	beaconLight.Parent = beacon
 

@@ -78,6 +78,7 @@ function Sites.create()
 			beacon.Position = Vector3.new(x, ground + 150, z) --original ground +%& = +25
 			beacon.Anchored = true
 			beacon.CanCollide = false
+			beacon.CastShadow = false
 			beacon.Material = Enum.Material.Neon
 			beacon.Color = Color3.fromRGB(0, 220, 255)
 			beacon.Parent = folder
