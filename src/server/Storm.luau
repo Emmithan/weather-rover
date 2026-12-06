@@ -10,6 +10,9 @@ local Storm = {}
 -- Fires with the ground position of every lightning strike (other server scripts can listen)
 Storm.Struck = Instance.new("BindableEvent")
 
+-- Other scripts read this: seconds until a planned tornado touches down (nil when none is planned)
+Storm.info = { dropIn = nil }
+
 local TYPES = StormInfo.TYPES
 
 -- Testing helpers
@@ -95,16 +98,8 @@ function Storm.start()
 		phaseTime = 0
 		phaseLength = length
 
-		-- When a storm reaches full strength, roll the dice for a tornado
 		if name == "active" then
 			activeTime = 0
-			local chance = math.min(TYPES[kind].tornado * TORNADO_CHANCE_SCALE, 1)
-			if rng:NextNumber() < chance then
-				plan = { drop = rng:NextNumber(8, 20), mature = rng:NextNumber(22, 32) }
-				print("[Storm] this " .. TYPES[kind].name .. " will produce a tornado")
-			else
-				plan = nil
-			end
 		end
 	end
 
@@ -155,6 +150,17 @@ function Storm.start()
 		position = target + Vector3.new(math.cos(angle), 0, math.sin(angle)) * startDistance
 		local aim = target + Vector3.new(rng:NextNumber(-150, 150), 0, rng:NextNumber(-150, 150))
 		direction = (aim - position).Unit
+
+		-- Decide now whether this storm will produce a tornado, so the warning can go out early
+		activeTime = 0
+		local chance = math.min(info.tornado * TORNADO_CHANCE_SCALE, 1)
+		if rng:NextNumber() < chance then
+			plan = { drop = rng:NextNumber(8, 20), mature = rng:NextNumber(22, 32) }
+			print("[Storm] this " .. info.name .. " will produce a tornado")
+		else
+			plan = nil
+		end
+
 	end
 
 	local function publish()
@@ -194,7 +200,7 @@ function Storm.start()
 				if progress >= 1 then
 					setPhase("active", info.timing[2])
 				end
-			elseif phase == "active" then
+			elseif phase == "fading" or phase == "calm" then
 				intensity = 1
 				if progress >= 1 then
 					setPhase("fading", info.timing[3])
@@ -224,8 +230,18 @@ function Storm.start()
 			else
 				tornadoPhase, tornadoStrength, plan = "none", 0, nil
 			end
+
 		elseif phase ~= "active" then
 			tornadoPhase, tornadoStrength, plan = "none", 0, nil
+		end
+
+		-- Seconds until the funnel touches down (the warning system reads this)
+		if plan and (phase == "forming" or phase == "active") then
+			local untilActive = if phase == "forming" then phaseLength - phaseTime else 0
+			local sinceActive = if phase == "active" then activeTime else 0
+			Storm.info.dropIn = untilActive + plan.drop - sinceActive
+		else
+			Storm.info.dropIn = nil
 		end
 
 		if tornadoStrength > 0 then

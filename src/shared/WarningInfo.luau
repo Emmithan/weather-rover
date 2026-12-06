@@ -1,0 +1,117 @@
+local HttpService = game:GetService("HttpService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local WarningInfo = {}
+
+local DARK = Color3.fromRGB(18, 22, 28)
+local WHITE = Color3.new(1, 1, 1)
+
+-- The kinds of alert. A Warning is a tight polygon over the danger, and a Watch is a big, long-lasting box.
+-- duration is in seconds. fill is how see-through the shading is (1 = invisible). thickness is the outline in pixels.
+WarningInfo.TYPES = {
+	tornado = {
+		name = "TORNADO WARNING",
+		color = Color3.fromRGB(255, 32, 32),
+		text = WHITE,
+		priority = 6,
+		duration = 90,
+		thickness = 3,
+		fill = 0.78,
+		alert = true,
+	},
+	svr = {
+		name = "SEVERE T-STORM WARNING",
+		color = Color3.fromRGB(255, 170, 0),
+		text = DARK,
+		priority = 5,
+		duration = 150,
+		thickness = 2,
+		fill = 0.85,
+		alert = true,
+	},
+	ffw = {
+		name = "FLASH FLOOD WARNING",
+		color = Color3.fromRGB(40, 220, 80),
+		text = DARK,
+		priority = 4,
+		duration = 180,
+		thickness = 2,
+		fill = 0.85,
+		alert = true,
+	},
+	sps = {
+		name = "SPECIAL WX STATEMENT",
+		color = Color3.fromRGB(232, 208, 160),
+		text = DARK,
+		priority = 3,
+		duration = 90,
+		thickness = 2,
+		fill = 0.9,
+		alert = false,
+	},
+	tornadoWatch = {
+		name = "TORNADO WATCH",
+		color = Color3.fromRGB(255, 240, 60),
+		text = DARK,
+		priority = 2,
+		duration = 240,
+		thickness = 2,
+		fill = 0.94,
+		alert = false,
+	},
+	svrWatch = {
+		name = "SEVERE T-STORM WATCH",
+		color = Color3.fromRGB(219, 112, 147),
+		text = WHITE,
+		priority = 1,
+		duration = 240,
+		thickness = 2,
+		fill = 0.94,
+		alert = false,
+	},
+}
+
+local cache = { text = nil, list = {} }
+
+-- The alerts currently in effect (the server publishes them as text, and this decodes it once per change)
+function WarningInfo.get()
+	local text = ReplicatedStorage:GetAttribute("Warnings") or ""
+	if text ~= cache.text then
+		cache.text = text
+		cache.list = {}
+		if text ~= "" then
+			local ok, decoded = pcall(function()
+				return HttpService:JSONDecode(text)
+			end)
+			if ok and type(decoded) == "table" then
+				cache.list = decoded
+			end
+		end
+	end
+	return cache.list
+end
+
+-- Seconds left before an alert runs out
+function WarningInfo.remaining(warning): number
+	return warning.expires - workspace:GetServerTimeNow()
+end
+
+-- Is a spot inside an alert's polygon?
+function WarningInfo.contains(warning, x: number, z: number): boolean
+	local points = warning.points
+	local count = #points / 2
+	local inside = false
+	local j = count
+
+	for i = 1, count do
+		local xi, zi = points[i * 2 - 1], points[i * 2]
+		local xj, zj = points[j * 2 - 1], points[j * 2]
+		if (zi > z) ~= (zj > z) and x < (xj - xi) * (z - zi) / (zj - zi) + xi then
+			inside = not inside
+		end
+		j = i
+	end
+	return inside
+end
+
+return WarningInfo

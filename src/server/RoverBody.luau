@@ -177,13 +177,32 @@ function RoverBody.build(model: Model)
 	beaconLight.Enabled = false
 	beaconLight.Parent = beacon
 
-	-- Dish antenna, tilted up toward the sky
+	-- Dish antenna on a motorized mount: the client turns it to face storms (see DishTracker)
 	local dishZ = 1.9 + STRETCH / 2
+	local pivot = CFrame.new(-1.4, 3.7, dishZ) -- the top of the pole, in chassis space
 	box("DishPole", Vector3.new(0.18, 1.2, 0.18), CFrame.new(-1.4, 3.1, dishZ), METAL, METALLIC)
-	local dish = CFrame.new(-1.4, 3.95, dishZ) * CFrame.Angles(-0.45, 0, 0) * CFrame.Angles(0, 0, math.pi / 2)
-	add(chassis, "Dish", CYLINDER, Vector3.new(0.12, 1.9, 1.9), chassis.CFrame * dish, WHITE, SMOOTH)
-	box("DishFeed", Vector3.new(0.8, 0.07, 0.07), dish * CFrame.new(0.45, 0, 0), METAL, METALLIC)
-	add(chassis, "DishTip", BALL, Vector3.new(0.18, 0.18, 0.18), chassis.CFrame * dish * CFrame.new(0.9, 0, 0), METAL, METALLIC)
+
+	-- An invisible head holds the whole dish, and a Motor6D joint lets the client swing it around
+	local head = add(chassis, "DishHead", BLOCK, Vector3.new(0.3, 0.3, 0.3), chassis.CFrame * pivot, METAL, METALLIC)
+	head.Transparency = 1
+	local headWeld = head:FindFirstChildOfClass("WeldConstraint")
+	if headWeld then
+		headWeld:Destroy()
+	end
+
+	local motor = Instance.new("Motor6D")
+	motor.Name = "DishMotor"
+	motor.Part0 = chassis
+	motor.Part1 = head
+	motor.C0 = pivot
+	motor.C1 = CFrame.identity
+	motor.Parent = head
+
+	-- The dish faces along the head's up direction (straight up until the client aims it)
+	local face = head.CFrame * CFrame.new(0, 0.25, 0) * CFrame.Angles(0, 0, math.pi / 2)
+	add(head, "Dish", CYLINDER, Vector3.new(0.12, 1.9, 1.9), face, WHITE, SMOOTH)
+	add(head, "DishFeed", BLOCK, Vector3.new(0.8, 0.07, 0.07), face * CFrame.new(0.45, 0, 0), METAL, METALLIC)
+	add(head, "DishTip", BALL, Vector3.new(0.18, 0.18, 0.18), face * CFrame.new(0.9, 0, 0), METAL, METALLIC)
 
 	-- Seat back and roll hoop behind the driver
 	box("SeatBack", Vector3.new(1.9, 1.5, 0.25), CFrame.new(0, 2.3, 0.95), GRAPHITE, Enum.Material.Fabric)

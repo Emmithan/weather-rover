@@ -100,6 +100,7 @@ function Minimap.start()
 		BorderSizePixel = 0,
 		Size = UDim2.fromOffset(size * px, size * px),
 	}, clip)
+	Minimap.content = content
 
 	-- Radar: a grid of colored cells that follows the storm
 	local cells = {}

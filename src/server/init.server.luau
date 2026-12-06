@@ -9,6 +9,7 @@ local Puddles = require(script.Puddles)
 local Rover = require(script.Rover)
 local Traction = require(script.Traction)
 local Storm = require(script.Storm)
+local Warnings = require(script.Warnings)
 local Hull = require(script.Hull)
 local Recovery = require(script.Recovery)
 local Sites = require(script.Sites)
@@ -38,6 +39,7 @@ task.spawn(Puddles.create)
 Puddles.start()
 Sites.start(readingEvent)
 Storm.start()
+Warnings.start()
 
 local roverOf: { [Player]: Model } = {}
 local slotOf: { [Player]: number } = {}
