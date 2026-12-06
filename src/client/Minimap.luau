@@ -131,6 +131,60 @@ function Minimap.start()
 	new("UICorner", { CornerRadius = UDim.new(1, 0) }, debrisRing)
 	new("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 2 }, debrisRing)
 
+	-- Other players: a dot for each one, with their name when the map is zoomed in close
+	local PLAYER_COLORS = {
+		Color3.fromRGB(90, 220, 120),
+		Color3.fromRGB(255, 190, 60),
+		Color3.fromRGB(190, 120, 255),
+		Color3.fromRGB(255, 120, 180),
+		Color3.fromRGB(120, 190, 255),
+		Color3.fromRGB(255, 140, 80),
+	}
+	local playerMarkers = {}
+
+	local function markerFor(player: Player)
+		local marker = playerMarkers[player]
+		if marker then
+			return marker
+		end
+
+		local dot = new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(9, 9),
+			BackgroundColor3 = PLAYER_COLORS[player.UserId % #PLAYER_COLORS + 1],
+			BorderSizePixel = 0,
+			Visible = false,
+			ZIndex = 4,
+		}, content)
+		new("UICorner", { CornerRadius = UDim.new(1, 0) }, dot)
+		new("UIStroke", { Color = OUTLINE, Thickness = 1 }, dot)
+
+		local name = new("TextLabel", {
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(0.5, 0, 0, -2),
+			Size = UDim2.fromOffset(90, 12),
+			Font = Enum.Font.GothamBold,
+			TextSize = 10,
+			TextColor3 = Color3.new(1, 1, 1),
+			TextStrokeTransparency = 0.3,
+			Text = player.DisplayName,
+			ZIndex = 4,
+		}, dot)
+
+		marker = { dot = dot, name = name }
+		playerMarkers[player] = marker
+		return marker
+	end
+
+	Players.PlayerRemoving:Connect(function(player)
+		local marker = playerMarkers[player]
+		if marker then
+			marker.dot:Destroy()
+			playerMarkers[player] = nil
+		end
+	end)
+
 	-- Your rover: a needle that rotates around the center of the map
 	local needle = new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -460,6 +514,19 @@ function Minimap.start()
 			debrisRing.Position = UDim2.fromScale((tornado.position.X + half) / size, (tornado.position.Z + half) / size)
 			local pulse = 18 + math.sin(os.clock() * 6) * 3
 			debrisRing.Size = UDim2.fromOffset(pulse, pulse)
+		end
+
+		-- Other players
+		for _, other in Players:GetPlayers() do
+			if other ~= Players.LocalPlayer then
+				local marker = markerFor(other)
+				local root = other.Character and other.Character:FindFirstChild("HumanoidRootPart")
+				marker.dot.Visible = root ~= nil
+				if root then
+					marker.dot.Position = UDim2.fromScale((root.Position.X + half) / size, (root.Position.Z + half) / size)
+					marker.name.Visible = level <= 2
+				end
+			end
 		end
 
 		-- Off the map? Pin a pointer to the edge, aimed at the storm

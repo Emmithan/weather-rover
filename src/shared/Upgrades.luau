@@ -1,6 +1,6 @@
 local Upgrades = {}
 
-Upgrades.order = { "hull", "suspension", "barometer" }
+Upgrades.order = { "hull", "suspension", "barometer", "speed" }
 
 -- costs[n] is the price of reaching level n
 Upgrades.list = {
@@ -19,6 +19,11 @@ Upgrades.list = {
 		description = "Better atmospheric recognition sensors!",
 		costs = { 60, 130, 220 },
 	},
+		speed = {
+		name = "Drive Motors",
+		description = "+10% top speed per level",
+		costs = { 70, 150, 260 },
+	},
 }
 
 function Upgrades.maxLevel(key: string): number
@@ -32,6 +37,11 @@ end
 -- How many storm-radiuses away the barometer notices a storm
 function Upgrades.barometerRange(level: number): number
 	return 3 + 1.5 * level
+end
+
+-- How much faster the rover drives at each level (1 = normal speed)
+function Upgrades.speedMultiplier(level: number): number
+	return 1 + 0.1 * level
 end
 
 return Upgrades

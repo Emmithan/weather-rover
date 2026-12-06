@@ -15,8 +15,8 @@ local BASE_POINTS = 10
 local ALTITUDE_STEP = 5 -- one bonus point per this many studs of altitude
 local CONDITION_MULTIPLIER = { settled = 1, unsettled = 1.5, storm = 3 }
 
-local SAVED_KEYS = { "credits", "hull", "suspension", "barometer" }
-local LEVEL_KEYS = { "hull", "suspension", "barometer" }
+local SAVED_KEYS = { "credits", "hull", "suspension", "barometer", "speed" }
+local LEVEL_KEYS = { "hull", "suspension", "barometer", "speed" }
 
 local store = DataStoreService:GetDataStore(STORE_NAME)
 local profiles = {}
@@ -62,6 +62,7 @@ local function publish(player: Player, profile)
 	player:SetAttribute("HullLevel", profile.hull)
 	player:SetAttribute("SuspensionLevel", profile.suspension)
 	player:SetAttribute("BarometerLevel", profile.barometer)
+	player:SetAttribute("SpeedLevel", profile.speed)
 end
 
 local function load(player: Player)
@@ -70,6 +71,7 @@ local function load(player: Player)
 		hull = 0,
 		suspension = 0,
 		barometer = 0,
+		speed = 0,
 		journal = {},
 		canSave = false,
 		dirty = false,
@@ -127,6 +129,7 @@ local function save(player: Player)
 			hull = profile.hull,
 			suspension = profile.suspension,
 			barometer = profile.barometer,
+			speed = profile.speed,
 			journal = profile.journal,
 		})
 	end)

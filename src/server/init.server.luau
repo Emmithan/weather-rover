@@ -7,6 +7,7 @@ local World = require(script.World)
 local Vegetation = require(script.Vegetation)
 local Puddles = require(script.Puddles)
 local Rover = require(script.Rover)
+local RoverBody = require(script.RoverBody)
 local Traction = require(script.Traction)
 local Storm = require(script.Storm)
 local Warnings = require(script.Warnings)
@@ -14,6 +15,7 @@ local Hull = require(script.Hull)
 local Recovery = require(script.Recovery)
 local Sites = require(script.Sites)
 local Progress = require(script.Progress)
+local Horn = require(script.Horn)
 
 -- Nobody spawns until the terrain exists, or they'd fall into the void
 Players.CharacterAutoLoads = false
@@ -30,6 +32,7 @@ RunService.Heartbeat:Connect(function(dt)
 end)
 
 Progress.start()
+Horn.start()
 World.generate()
 World.publishMap()
 Sites.create()
@@ -64,6 +67,8 @@ local function spawnRoverFor(player: Player)
 
 	local rover = Rover.spawn(CFrame.new(x, World.heightAt(x, z) + 6, z))
 	rover:SetAttribute("OwnerUserId", player.UserId)
+	rover:SetAttribute("OwnerName", player.DisplayName)
+	RoverBody.setName(rover, player.DisplayName)
 	roverOf[player] = rover
 
 	Storm.affect(rover)

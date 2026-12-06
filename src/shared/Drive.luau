@@ -15,7 +15,8 @@ end
 
 -- Turns player input into left and right wheel speeds.
 -- lookY is the Y part of the chassis' LookVector (how far the nose points up or down).
-function Drive.step(state, dt: number, throttleInput: number, steerInput: number, lookY: number)
+function Drive.step(state, dt: number, throttleInput: number, steerInput: number, lookY: number, speedScale: number?)
+	local scale = speedScale or 1
 	-- Ease inputs in and out so the rover feels weighty, not twitchy
 	local blend = math.min(dt * 6, 1)
 	state.throttle += (throttleInput - state.throttle) * blend
@@ -34,7 +35,7 @@ function Drive.step(state, dt: number, throttleInput: number, steerInput: number
 	state.gear += (targetGear - state.gear) * math.min(dt * 2, 1)
 
 	-- The gear only limits forward speed, so turning always stays responsive
-	local forward = state.throttle * Drive.CRUISE_SPEED * state.gear
+	local forward = state.throttle * Drive.CRUISE_SPEED * scale * state.gear
 
 	-- Turn rate is strong when parked, gentler when moving
 	local moving = math.clamp(math.abs(state.throttle), 0, 1)
@@ -42,8 +43,9 @@ function Drive.step(state, dt: number, throttleInput: number, steerInput: number
 	local turn = state.steer * turnRate
 
 	-- Outside wheels speed up while inside wheels slow down
-	local leftSpeed = math.clamp(forward + turn, -Drive.MAX_SPEED, Drive.MAX_SPEED)
-	local rightSpeed = math.clamp(forward - turn, -Drive.MAX_SPEED, Drive.MAX_SPEED)
+	local top = Drive.MAX_SPEED * scale
+	local leftSpeed = math.clamp(forward + turn, -top, top)
+	local rightSpeed = math.clamp(forward - turn, -top, top)
 	return leftSpeed, rightSpeed
 end
 

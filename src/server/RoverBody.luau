@@ -261,4 +261,60 @@ function RoverBody.build(model: Model)
 	end)
 end
 
+-- Paints the owner's name on the rover: across the rear panel, and along both sides above the stripe
+function RoverBody.setName(rover: Model, name: string)
+	local chassis = rover.PrimaryPart
+	local body = rover:FindFirstChild("Body")
+	if not chassis or not body then
+		return
+	end
+
+	-- Clear any earlier name (in case this rover is renamed)
+	for _, descendant in body:GetDescendants() do
+		if descendant.Name == "NamePlate" then
+			descendant:Destroy()
+		end
+	end
+
+	local text = string.upper(string.sub(name, 1, 18))
+
+	local function plate(part: BasePart, face: Enum.NormalId, pixelsPerStud: number): SurfaceGui
+		local gui = Instance.new("SurfaceGui")
+		gui.Name = "NamePlate"
+		gui.Face = face
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = pixelsPerStud
+		gui.LightInfluence = 0.4
+		gui.Parent = part
+		return gui
+	end
+
+	local function write(gui: SurfaceGui, color: Color3, position: UDim2, size: UDim2)
+		local label = Instance.new("TextLabel")
+		label.BackgroundTransparency = 1
+		label.Position = position
+		label.Size = size
+		label.Font = Enum.Font.GothamBlack
+		label.TextScaled = true
+		label.TextColor3 = color
+		label.Text = text
+		label.Parent = gui
+	end
+
+	-- Rear: the dark panel on the back of the equipment bay
+	local vent = body:FindFirstChild("Vent")
+	if vent and vent:IsA("BasePart") then
+		write(plate(vent, Enum.NormalId.Back, 100), WHITE, UDim2.fromScale(0.05, 0.1), UDim2.fromScale(0.9, 0.8))
+	end
+
+	-- Sides: on the white panels, above the cyan stripe
+	for _, child in body:GetChildren() do
+		if child.Name == "SidePanel" and child:IsA("BasePart") then
+			local right = chassis.CFrame:PointToObjectSpace(child.Position).X > 0
+			local face = if right then Enum.NormalId.Right else Enum.NormalId.Left
+			write(plate(child, face, 60), GRAPHITE, UDim2.fromScale(0.05, 0.03), UDim2.fromScale(0.9, 0.36))
+		end
+	end
+end
+
 return RoverBody

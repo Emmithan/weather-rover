@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Drive = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Drive"))
+local Upgrades = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Upgrades"))
 
 local Driving = {}
 
@@ -67,8 +68,9 @@ function Driving.start()
 				return
 			end
 
+			local scale = Upgrades.speedMultiplier(player:GetAttribute("SpeedLevel") or 0)
 			local leftSpeed, rightSpeed =
-				Drive.step(state, dt, seat.ThrottleFloat, seat.SteerFloat, chassis.CFrame.LookVector.Y)
+				Drive.step(state, dt, seat.ThrottleFloat, seat.SteerFloat, chassis.CFrame.LookVector.Y, scale)
 
 			for _, motor in motors.left do
 				motor.AngularVelocity = -leftSpeed
