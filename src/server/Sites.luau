@@ -39,6 +39,7 @@ end
 
 local SITE_COUNT = 40 --original = 12
 local COLLECT_RADIUS = 14 -- how close the rover must be, in studs
+local COLLECT_HEIGHT = 40 -- how far above or below a beacon's base still counts
 local MIN_SPACING = 260 -- minimum distance between sites --original = 70
 local MAP_LIMIT = 1750 -- keep sites away from the map edge --original = 210 for a 512 map size
 local SEED = 42 -- change for a different site layout --original seed = 42
@@ -94,6 +95,7 @@ function Sites.create()
 
 	folder:SetAttribute("Total", #sites)
 	folder.Parent = workspace
+	print(string.format("[Sites] %d survey sites placed", #sites))
 end
 
 -- Watches for rovers near sites and logs readings.
@@ -104,36 +106,70 @@ function Sites.start(readingEvent: RemoteEvent)
 		collected[player] = nil
 	end)
 
+	-- Checks one player. Anything that goes wrong here stays here, so it can never stop the check for everyone else.
+	local function check(player: Player)
+		local character = player.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		local seat = humanoid and humanoid.SeatPart
+		if not (seat and seat:IsA("VehicleSeat")) then
+			return
+		end
+
+		local data = collected[player]
+		if not data then
+			data = { count = 0, ids = {}, retryAt = 0 }
+			collected[player] = data
+		end
+		if os.clock() < data.retryAt then
+			return
+		end
+
+		-- Measure from the rover's body, and ignore small height differences (beacons stand on slopes)
+		local rover = seat.Parent
+		local body = if rover and rover:IsA("Model") and rover.PrimaryPart then rover.PrimaryPart else seat
+		local position = body.Position
+
+		for _, site in sites do
+			if not data.ids[site.id] then
+				local flat = Vector2.new(position.X - site.position.X, position.Z - site.position.Z).Magnitude
+				local height = math.abs(position.Y - site.position.Y)
+
+				if flat <= COLLECT_RADIUS and height <= COLLECT_HEIGHT then
+					data.ids[site.id] = true
+					data.count += 1
+
+					local ok, err = pcall(function()
+						local reading = measure(site.position, player)
+						reading.siteId = site.id
+						reading.collected = data.count
+						reading.total = #sites
+						reading.points = Progress.award(player, reading)
+						Progress.record(player, reading)
+						readingEvent:FireClient(player, reading)
+					end)
+
+					if ok then
+						print(string.format("[Sites] %s surveyed site %d (%d of %d)", player.Name, site.id, data.count, #sites))
+					else
+						-- Give the site back, so one bad reading can't lock it away
+						data.ids[site.id] = nil
+						data.count -= 1
+						data.retryAt = os.clock() + 3
+						warn(string.format("[Sites] reading failed for %s at site %d: %s", player.Name, site.id, tostring(err)))
+						return
+					end
+				end
+			end
+		end
+	end
+
 	task.spawn(function()
 		while true do
 			task.wait(0.25)
-
 			for _, player in Players:GetPlayers() do
-				local character = player.Character
-				local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-				local seat = humanoid and humanoid.SeatPart
-
-				if seat and seat:IsA("VehicleSeat") then
-					local data = collected[player]
-					if not data then
-						data = { count = 0, ids = {} }
-						collected[player] = data
-					end
-
-					for _, site in sites do
-						if not data.ids[site.id] and (seat.Position - site.position).Magnitude <= COLLECT_RADIUS then
-							data.ids[site.id] = true
-							data.count += 1
-
-							local reading = measure(site.position, player)
-							reading.siteId = site.id
-							reading.collected = data.count
-							reading.total = #sites
-							reading.points = Progress.award(player, reading)
-							Progress.record(player, reading)
-							readingEvent:FireClient(player, reading)
-						end
-					end
+				local ok, err = pcall(check, player)
+				if not ok then
+					warn("[Sites] " .. player.Name .. ": " .. tostring(err))
 				end
 			end
 		end

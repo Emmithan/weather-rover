@@ -1,4 +1,20 @@
 local RoverBody = require(script.Parent.RoverBody)
+
+local PhysicsService = game:GetService("PhysicsService")
+
+-- Rover bodies can bump into each other, but wheels never collide with other rovers (or their own body).
+-- Wheel-on-wheel and wheel-on-chassis hits are what used to tear the suspension apart.
+local ROVERS_COLLIDE = true -- set to false and rovers will pass straight through each other
+
+for _, name in { "RoverBody", "RoverWheel" } do
+	pcall(function()
+		PhysicsService:RegisterCollisionGroup(name)
+	end)
+end
+PhysicsService:CollisionGroupSetCollidable("RoverWheel", "RoverWheel", false)
+PhysicsService:CollisionGroupSetCollidable("RoverWheel", "RoverBody", false)
+PhysicsService:CollisionGroupSetCollidable("RoverBody", "RoverBody", ROVERS_COLLIDE)
+
 local Rover = {}
 
 local WHEEL_RADIUS = 1.5
@@ -42,6 +58,7 @@ function Rover.spawn(spawnCFrame: CFrame): Model
 	chassis.Size = Vector3.new(6, 1, 8 + RoverBody.STRETCH * 2)
 	chassis.Color = Color3.fromRGB(200, 200, 205)
 	chassis.CFrame = spawnCFrame
+	chassis.CollisionGroup = "RoverBody"
 	chassis.Parent = model
 	model.PrimaryPart = chassis
 
@@ -50,6 +67,7 @@ function Rover.spawn(spawnCFrame: CFrame): Model
 	seat.Name = "DriverSeat"
 	seat.Size = Vector3.new(2, 1, 2)
 	seat.CFrame = spawnCFrame * CFrame.new(0, 1, 0)
+	seat.CollisionGroup = "RoverBody"
 	seat.Parent = model
 
 	local seatWeld = Instance.new("WeldConstraint")
@@ -84,6 +102,7 @@ function Rover.spawn(spawnCFrame: CFrame): Model
 		wheel.Color = Color3.fromRGB(40, 40, 40)
 		wheel.CustomPhysicalProperties = PhysicalProperties.new(1, WHEEL_GRIP * info.grip, 0, 100, 1)
 		wheel.CFrame = spawnCFrame * CFrame.new(hubPosition)
+		wheel.CollisionGroup = "RoverWheel"
 		wheel.Parent = model
 
 		-- Slide: body mount <-> hub (moves up and down only)

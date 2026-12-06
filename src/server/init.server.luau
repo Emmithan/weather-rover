@@ -84,11 +84,12 @@ local function spawnRoverFor(player: Player)
 			roverOf[player] = nil
 		end
 
+		local character = driver and driver.Character
 		task.delay(Hull.RESPAWN_DELAY, function()
-			if driver and driver.Parent then
+			-- If the driver already respawned on their own, reloading would reset them twice
+			if driver and driver.Parent and driver.Character == character then
 				driver:LoadCharacter()
 			end
-			-- Reloading the driver may have already built the rover; otherwise build it now
 			if player.Parent and not roverOf[player] then
 				spawnRoverFor(player)
 			end
@@ -98,11 +99,9 @@ end
 
 local function setup(player: Player)
 	player.CharacterAdded:Connect(function()
-		if not roverOf[player] then
-			spawnRoverFor(player)
-		end
+		spawnRoverFor(player)
 	end)
-	if player.Character and not roverOf[player] then
+	if player.Character then
 		spawnRoverFor(player)
 	end
 end
@@ -129,3 +128,51 @@ for _, player in Players:GetPlayers() do
 		player:LoadCharacter()
 	end)
 end
+
+-- Falling out of the world: if a rover or a player drops into the void or gets thrown off the map, reset them
+local WorldGen = require(ReplicatedStorage.Shared.WorldGen)
+local VOID_Y = WorldGen.FLOOR - 40 -- the terrain bottoms out at FLOOR
+local EDGE = WorldGen.SIZE / 2 + 250 -- how far past the map edge counts as off the map
+
+local function outOfBounds(position: Vector3): boolean
+	return position.Y < VOID_Y or math.abs(position.X) > EDGE or math.abs(position.Z) > EDGE
+end
+
+task.spawn(function()
+	local busy = {}
+	while true do
+		task.wait(0.5)
+		for _, player in Players:GetPlayers() do
+			if busy[player] then
+				continue
+			end
+
+			local lost = false
+
+			local rover = roverOf[player]
+			if rover then
+				local chassis = rover.PrimaryPart
+				if not rover.Parent or not chassis or not chassis.Parent or outOfBounds(chassis.Position) then
+					lost = true
+				end
+			end
+
+			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+			if root and outOfBounds(root.Position) then
+				lost = true
+			end
+
+			if lost then
+				busy[player] = true
+				task.spawn(function()
+					if roverOf[player] then
+						roverOf[player]:Destroy()
+					end
+					player:LoadCharacter() -- the new character comes with a fresh rover
+					task.wait(2)
+					busy[player] = nil
+				end)
+			end
+		end
+	end
+end)

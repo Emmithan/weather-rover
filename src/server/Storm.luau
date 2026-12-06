@@ -44,8 +44,9 @@ local TORNADO_WANDER = 25 -- how far it meanders from the wall cloud, in studs
 local TORNADO_PULL_RADIUS = 110 -- how far away it starts dragging a rover in
 local TORNADO_PULL = 120 -- inward acceleration at its strongest (gravity is 196)
 local TORNADO_SWIRL = 90 -- sideways acceleration that spins a rover around it
-local TORNADO_LIFT = 330 -- upward acceleration in the core (must beat gravity, 196, or nothing lifts)
-local TORNADO_LIFT_RADIUS = 45 -- how close you have to be to be lifted
+local TORNADO_LIFT = 420 -- upward acceleration in the core (must beat gravity, 196, or nothing lifts)
+local TORNADO_LIFT_RADIUS = 65 -- how close you have to be to be lifted
+local TORNADO_KILL_PLAYERS = 48 -- anyone this close to a tornado at full strength dies, in a rover or not
 
 -- Starts the storm cycle. Call once after the world is built.
 function Storm.start()
@@ -307,6 +308,33 @@ function Storm.start()
 		end
 	end)
 
+	-- The tornado kills anyone who gets too close, in a rover or out of one
+	task.spawn(function()
+		while true do
+			task.wait(0.1)
+			local tornado = StormInfo.tornado()
+			if tornado.strength > 0.5 then
+				for _, player in Players:GetPlayers() do
+					local character = player.Character
+					local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+					local root = character and character:FindFirstChild("HumanoidRootPart")
+					if humanoid and root and humanoid.Health > 0 then
+						local offset = Vector3.new(root.Position.X - tornado.position.X, 0, root.Position.Z - tornado.position.Z)
+						if offset.Magnitude < TORNADO_KILL_PLAYERS * tornado.strength then
+							-- Fling the body around the funnel
+							local spin = if offset.Magnitude > 0.5 then Vector3.new(-offset.Z, 0, offset.X).Unit * 80 else Vector3.zero
+							pcall(function()
+								root:SetNetworkOwner(nil)
+							end)
+							root.AssemblyLinearVelocity = spin + Vector3.new(0, 90, 0)
+							humanoid.Health = 0
+						end
+					end
+				end
+			end
+		end
+	end)
+
 	publish()
 end
 
@@ -339,7 +367,31 @@ function Storm.affect(rover: Model)
 	wind.Force = Vector3.zero
 	wind.Parent = chassis
 
-	local connection = RunService.Heartbeat:Connect(function()
+		-- The wheels hang off the body on suspension, so lifting a rover means lifting all of it
+	local function totalMass(): number
+		local seen, mass = {}, 0
+		for _, part in rover:GetDescendants() do
+			if part:IsA("BasePart") then
+				local root = part.AssemblyRootPart
+				if root and not seen[root] then
+					seen[root] = true
+					mass += root.AssemblyMass
+				end
+			end
+		end
+		return mass
+	end
+
+	local fullMass = totalMass()
+	local massTimer = 0
+	local captured = false
+
+	local connection = RunService.Heartbeat:Connect(function(dt)
+		massTimer += dt
+		if massTimer >= 1 then
+			massTimer = 0
+			fullMass = totalMass()
+		end
 		local storm = StormInfo.get()
 		local info = TYPES[storm.kind] or TYPES.supercell
 		local exposure = StormInfo.intensityAt(chassis.Position, storm)
@@ -368,7 +420,22 @@ function Storm.affect(rover: Model)
 		end
 		rover:SetAttribute("TornadoGrab", grab)
 
-		wind.Force = acceleration * chassis.AssemblyMass
+		-- Sideways pushes act on the body as before, but lift has to carry the whole rover
+		local sideways = Vector3.new(acceleration.X, 0, acceleration.Z) * chassis.AssemblyMass
+		wind.Force = sideways + Vector3.new(0, acceleration.Y * fullMass, 0)
+
+		-- Caught in a tornado: the server takes over the rover's physics, so the pull and lift always work
+		if grab > 0.08 and not captured then
+			captured = true
+			pcall(function()
+				chassis:SetNetworkOwner(nil)
+			end)
+		elseif grab < 0.02 and captured then
+			captured = false
+			pcall(function()
+				chassis:SetNetworkOwnershipAuto()
+			end)
+		end
 
 		-- Rain makes the wheels slippery, the heavy rain core much more so, and a tornado's grip takes it away
 		for _, wheel in wheels do
