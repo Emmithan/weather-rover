@@ -120,7 +120,7 @@ function Shop.start()
 
 	local function refresh()
 		local credits = player:GetAttribute("Credits") or 0
-		chip.Text = string.format("%d CREDITS  |  UPGRADES [U]", credits)
+		chip.Text = string.format("UPGRADES [U]", credits) --original = "%d CREDITS  |  UPGRADES [U]"
 		balance.Text = string.format("%d credits", credits)
 
 		for _, child in rows:GetChildren() do
