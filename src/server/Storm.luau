@@ -214,26 +214,35 @@ function Storm.start()
 			end
 		end
 
+
 		-- Tornado: drops from the wall cloud partway through some storms
 		if phase == "active" and plan then
 			activeTime = activeTime + dt
 			local t = activeTime - plan.drop
+
 			if t < 0 then
 				tornadoPhase, tornadoStrength = "none", 0
+
 			elseif t < TORNADO_FORM then
 				tornadoPhase, tornadoStrength = "forming", t / TORNADO_FORM
+
 			elseif t < TORNADO_FORM + plan.mature then
 				tornadoPhase, tornadoStrength = "mature", 1
+
 			elseif t < TORNADO_FORM + plan.mature + TORNADO_ROPE then
 				tornadoPhase = "roping"
 				tornadoStrength = 1 - (t - TORNADO_FORM - plan.mature) / TORNADO_ROPE
+
 			else
 				tornadoPhase, tornadoStrength, plan = "none", 0, nil
 			end
 
-		elseif phase ~= "active" then
+		elseif phase ~= "forming" then
+			-- Preserve the tornado plan while the storm is forming.
+			-- Clear it once the storm leaves its active phase.
 			tornadoPhase, tornadoStrength, plan = "none", 0, nil
 		end
+
 
 		-- Seconds until the funnel touches down (the warning system reads this)
 		if plan and (phase == "forming" or phase == "active") then
