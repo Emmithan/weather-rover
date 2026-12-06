@@ -39,7 +39,7 @@ function WarningHUD.start()
 
 	local sound = nil
 	if ALERT_SOUND_ID ~= "" then
-		sound = new("Sound", { Name = "AlertTone", SoundId = ALERT_SOUND_ID, Volume = 0.7 }, SoundService)
+		sound = new("Sound", { Name = "AlertTone", SoundId = ALERT_SOUND_ID, Volume = 1 }, SoundService)
 	end
 
 	-- Banner: the most urgent alert that covers where you are
