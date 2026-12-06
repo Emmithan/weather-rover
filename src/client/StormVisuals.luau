@@ -139,13 +139,13 @@ function StormVisuals.start()
 		workspace.GlobalWind = storm.direction * windStrength
 
 		-- World gets darker and grayer, starting well before you reach the storm
-		local wide = { center = storm.center, intensity = storm.intensity, radius = storm.radius * 2.5 }
+		local wide = StormInfo.widen(storm, 2.5)
 		local nearby = StormInfo.intensityAt(camera.CFrame.Position, wide)
 		correction.Brightness = DARKEN * exposure - 0.06 * nearby
 		correction.Saturation = DESATURATE * exposure - 0.15 * nearby
 
 		-- Overcast sky: builds up well before the storm reaches you
-		local skyWide = { center = storm.center, intensity = storm.intensity, radius = storm.radius * 3 }
+		local skyWide = StormInfo.widen(storm, 3)
 		local overcast = math.max(StormInfo.intensityAt(camera.CFrame.Position, skyWide), exposure)
 		skyClouds.Cover = lerp(CALM_COVER, STORM_COVER, overcast)
 		skyClouds.Density = lerp(CALM_CLOUD_DENSITY, STORM_CLOUD_DENSITY, overcast)

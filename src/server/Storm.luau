@@ -1,6 +1,6 @@
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local Players = game:GetService("Players")
 
 local StormInfo = require(ReplicatedStorage.Shared.StormInfo)
 local World = require(script.Parent.World)
@@ -10,24 +10,31 @@ local Storm = {}
 -- Fires with the ground position of every lightning strike (other server scripts can listen)
 Storm.Struck = Instance.new("BindableEvent")
 
--- Storm behavior (times are in seconds)
-local RADIUS = 240 -- how wide the storm is
-local SPEED = 8 -- how fast it drifts, in studs per second
-local START_DISTANCE = 600 -- how far from the map center it forms
-local FIRST_STORM_DELAY = 5 -- calm time before the first storm (original=5)
+local TYPES = StormInfo.TYPES
+
+-- Testing helpers
+local FORCE_TYPE = nil -- set to "supercell", "squall", "multicell" or "pulse" to always get that kind
+local TORNADO_CHANCE_SCALE = 1 -- multiplies every type's tornado chance (set to 10 to guarantee tornadoes while testing)
+
+-- Timing
+local FIRST_STORM_DELAY = 60 -- calm time before the first storm
 local GAP_TIME = 75 -- calm time between storms
-local FORM_TIME = 35 -- storm builds up
-local ACTIVE_TIME = 80 -- storm at full strength
-local FADE_TIME = 35 -- storm dies down
 local BREW_TIME = 45 -- pressure starts falling this many seconds before a storm forms
+
+-- A storm forms this far from the player it's aimed at: START_BASE + its radius + speed * START_PER_SPEED
+local START_BASE = 300
+local START_PER_SPEED = 30
 
 -- Effects on the rover
 local WIND_ACCEL = 28 -- sideways push at full strength (gravity is 196)
 local MIN_GRIP = 0.45 -- fraction of normal grip left at full strength
 local RAIN_CORE_SLIP = 0.35 -- extra grip lost in the heavy rain core (on top of normal rain)
 
+-- Lightning
+local STRIKE_MIN_GAP = 2.5 -- shortest wait between strikes (seconds), at full strength
+local STRIKE_MAX_GAP = 7 -- longest wait between strikes
+
 -- Tornadoes
-local TORNADO_CHANCE = 1 -- chance that a storm produces a tornado (set to 1 while testing)
 local TORNADO_FORM = 6 -- seconds for the funnel to reach the ground
 local TORNADO_ROPE = 8 -- seconds for it to thin out and lift
 local TORNADO_WANDER = 25 -- how far it meanders from the wall cloud, in studs
@@ -37,26 +44,26 @@ local TORNADO_SWIRL = 90 -- sideways acceleration that spins a rover around it
 local TORNADO_LIFT = 330 -- upward acceleration in the core (must beat gravity, 196, or nothing lifts)
 local TORNADO_LIFT_RADIUS = 45 -- how close you have to be to be lifted
 
--- Lightning
-local STRIKE_MIN_GAP = 2.5 -- shortest wait between strikes (seconds), at full strength
-local STRIKE_MAX_GAP = 7 -- longest wait between strikes
-
 -- Starts the storm cycle. Call once after the world is built.
 function Storm.start()
 	local rng = Random.new()
+
 	local phase = "calm"
 	local phaseTime = 0
 	local phaseLength = FIRST_STORM_DELAY
 	local position = Vector3.zero
 	local direction = Vector3.new(0, 0, 1)
 	local intensity = 0
-    local brewing = 0
+	local brewing = 0
 	local publishTimer = 0
 
-	ReplicatedStorage:SetAttribute("StormRadius", RADIUS)
-	ReplicatedStorage:SetAttribute("StormSpeed", SPEED)
+	-- What kind of storm this is
+	local kind = "supercell"
+	local radius = 240
+	local stretch = 1
+	local seed = 1
 
-    -- Channel that tells every player where lightning hit
+	-- Channel that tells every player where lightning hit
 	local strikeEvent = Instance.new("RemoteEvent")
 	strikeEvent.Name = "LightningStrike"
 	strikeEvent.Parent = ReplicatedStorage
@@ -69,6 +76,20 @@ function Storm.start()
 	local tornadoStrength = 0
 	local tornadoPosition = Vector3.zero
 
+	-- The storm as a table the shared functions understand
+	local function snapshot()
+		return {
+			phase = phase,
+			kind = kind,
+			seed = seed,
+			center = position,
+			direction = direction,
+			radius = radius,
+			stretch = stretch,
+			intensity = intensity,
+		}
+	end
+
 	local function setPhase(name: string, length: number)
 		phase = name
 		phaseTime = 0
@@ -77,16 +98,48 @@ function Storm.start()
 		-- When a storm reaches full strength, roll the dice for a tornado
 		if name == "active" then
 			activeTime = 0
-			if rng:NextNumber() < TORNADO_CHANCE then
+			local chance = math.min(TYPES[kind].tornado * TORNADO_CHANCE_SCALE, 1)
+			if rng:NextNumber() < chance then
 				plan = { drop = rng:NextNumber(8, 20), mature = rng:NextNumber(22, 32) }
+				print("[Storm] this " .. TYPES[kind].name .. " will produce a tornado")
 			else
 				plan = nil
 			end
 		end
 	end
 
-	-- Aim the storm at a random player, so storms happen where the action is
+	-- Chooses a kind of storm, weighted by how common each is
+	local function pickKind(): string
+		if FORCE_TYPE and TYPES[FORCE_TYPE] then
+			return FORCE_TYPE
+		end
+
+		local total = 0
+		for _, info in TYPES do
+			total += info.weight
+		end
+
+		local roll = rng:NextNumber() * total
+		for name, info in TYPES do
+			roll -= info.weight
+			if roll <= 0 then
+				return name
+			end
+		end
+		return "supercell"
+	end
+
+	-- Rolls a new storm and aims it at a random player, so storms happen where the action is
 	local function startNewStorm()
+		kind = pickKind()
+		local info = TYPES[kind]
+		radius = rng:NextNumber(info.size[1], info.size[2])
+		stretch = rng:NextNumber(info.stretch[1], info.stretch[2])
+		seed = rng:NextInteger(1, 1000000)
+		nextStrike = 0
+
+		print(string.format("[Storm] %s: radius %d, length %d", info.name, radius, radius * stretch * 2))
+
 		local target = Vector3.zero
 		local players = Players:GetPlayers()
 		if #players > 0 then
@@ -97,20 +150,25 @@ function Storm.start()
 			end
 		end
 
+		local startDistance = START_BASE + radius + info.speed * START_PER_SPEED
 		local angle = rng:NextNumber(0, math.pi * 2)
-		position = target + Vector3.new(math.cos(angle), 0, math.sin(angle)) * START_DISTANCE
+		position = target + Vector3.new(math.cos(angle), 0, math.sin(angle)) * startDistance
 		local aim = target + Vector3.new(rng:NextNumber(-150, 150), 0, rng:NextNumber(-150, 150))
 		direction = (aim - position).Unit
 	end
 
 	local function publish()
 		ReplicatedStorage:SetAttribute("StormPhase", phase)
+		ReplicatedStorage:SetAttribute("StormKind", kind)
+		ReplicatedStorage:SetAttribute("StormSeed", seed)
+		ReplicatedStorage:SetAttribute("StormRadius", radius)
+		ReplicatedStorage:SetAttribute("StormStretch", stretch)
 		ReplicatedStorage:SetAttribute("StormX", position.X)
 		ReplicatedStorage:SetAttribute("StormZ", position.Z)
 		ReplicatedStorage:SetAttribute("StormDirX", direction.X)
 		ReplicatedStorage:SetAttribute("StormDirZ", direction.Z)
 		ReplicatedStorage:SetAttribute("StormIntensity", intensity)
-        ReplicatedStorage:SetAttribute("StormBrewing", brewing)
+		ReplicatedStorage:SetAttribute("StormBrewing", brewing)
 		ReplicatedStorage:SetAttribute("TornadoPhase", tornadoPhase)
 		ReplicatedStorage:SetAttribute("TornadoX", tornadoPosition.X)
 		ReplicatedStorage:SetAttribute("TornadoZ", tornadoPosition.Z)
@@ -124,21 +182,22 @@ function Storm.start()
 			intensity = 0
 			if phaseTime >= phaseLength then
 				startNewStorm()
-				setPhase("forming", FORM_TIME)
+				setPhase("forming", TYPES[kind].timing[1])
 			end
 		else
-			position = position + direction * SPEED * dt
+			local info = TYPES[kind]
+			position = position + direction * info.speed * dt
 			local progress = math.clamp(phaseTime / phaseLength, 0, 1)
 
 			if phase == "forming" then
 				intensity = progress
 				if progress >= 1 then
-					setPhase("active", ACTIVE_TIME)
+					setPhase("active", info.timing[2])
 				end
 			elseif phase == "active" then
 				intensity = 1
 				if progress >= 1 then
-					setPhase("fading", FADE_TIME)
+					setPhase("fading", info.timing[3])
 				end
 			else
 				intensity = 1 - progress
@@ -170,13 +229,13 @@ function Storm.start()
 		end
 
 		if tornadoStrength > 0 then
-			local wall = StormInfo.wallCenter({ center = position, direction = direction, radius = RADIUS })
+			local wall = StormInfo.wallCenter(snapshot())
 			local time = os.clock()
 			local wander = Vector3.new(math.noise(time * 0.12, 1.7), 0, math.noise(time * 0.12, 8.3)) * TORNADO_WANDER * 2
 			tornadoPosition = Vector3.new(wall.X + wander.X, 0, wall.Z + wander.Z)
 		end
 
-        -- Falling pressure before and during storms (the barometer reads this)
+		-- Falling pressure before and during storms (the barometer reads this)
 		if phase == "calm" then
 			brewing = math.clamp(1 - (phaseLength - phaseTime) / BREW_TIME, 0, 1)
 		elseif phase == "fading" then
@@ -185,26 +244,30 @@ function Storm.start()
 			brewing = 1
 		end
 
-        -- Lightning: stronger storms strike more often
+		-- Lightning: stronger and bigger storms strike more often
 		if intensity > 0.45 then
 			nextStrike = nextStrike - dt
 			if nextStrike <= 0 then
-				nextStrike = rng:NextNumber(STRIKE_MIN_GAP, STRIKE_MAX_GAP) / intensity
+				local density = math.clamp(math.sqrt(radius * radius * stretch / 14400), 1, 4)
+				nextStrike = rng:NextNumber(STRIKE_MIN_GAP, STRIKE_MAX_GAP) * TYPES[kind].strikes / (intensity * density)
 
+				local current = snapshot()
+				local spots = StormInfo.hotSpots(current)
 				local x, z
-				if rng:NextNumber() < 0.6 then
-					-- Most strikes hit around the updraft, where the storm is strongest
-					local core = StormInfo.zoneCenter("updraft", { center = position, direction = direction, radius = RADIUS })
+
+				if #spots > 0 and rng:NextNumber() < 0.6 then
+					-- Most strikes hit the strongest parts of the storm
+					local spot = spots[rng:NextInteger(1, #spots)]
 					local angle = rng:NextNumber(0, math.pi * 2)
-					local distance = RADIUS * 0.3 * math.sqrt(rng:NextNumber())
-					x = core.X + math.cos(angle) * distance
-					z = core.Z + math.sin(angle) * distance
+					local distance = spot.rad * 0.6 * math.sqrt(rng:NextNumber())
+					x = spot.position.X + math.cos(angle) * distance
+					z = spot.position.Z + math.sin(angle) * distance
 				else
-					local angle = rng:NextNumber(0, math.pi * 2)
-					local distance = RADIUS * 0.8 * math.sqrt(rng:NextNumber())
-					x = position.X + math.cos(angle) * distance
-					z = position.Z + math.sin(angle) * distance
+					local r, f = StormInfo.randomPoint(current, rng, 0.8)
+					local point = StormInfo.toWorld(current, r, f)
+					x, z = point.X, point.Z
 				end
+
 				local strikePosition = Vector3.new(x, World.heightAt(x, z), z)
 				strikeEvent:FireAllClients(strikePosition)
 				Storm.Struck:Fire(strikePosition)
@@ -222,7 +285,7 @@ function Storm.start()
 	publish()
 end
 
--- Makes a rover feel the storm: rain reduces grip, wind pushes it around.
+-- Makes a rover feel the storm: rain reduces grip, wind pushes it around, a tornado drags it in.
 function Storm.affect(rover: Model)
 	local chassis = rover.PrimaryPart
 	if not chassis then
@@ -253,15 +316,15 @@ function Storm.affect(rover: Model)
 
 	local connection = RunService.Heartbeat:Connect(function()
 		local storm = StormInfo.get()
+		local info = TYPES[storm.kind] or TYPES.supercell
 		local exposure = StormInfo.intensityAt(chassis.Position, storm)
-
 		local zones = StormInfo.zones(chassis.Position, storm)
 
-		-- Wind comes in gusts, swirls around the updraft, and surges at the gust front
+		-- Wind comes in gusts, swirls around an updraft, and surges at the gust front
 		local gust = math.clamp(0.7 + math.noise(os.clock() * 0.4, 3.7) * 1.2, 0.2, 1.3)
 		local swirl = zones.updraft * math.sin(os.clock() * 0.9) * 1.3
 		local windDirection = CFrame.Angles(0, swirl, 0):VectorToWorldSpace(storm.direction)
-		local strength = exposure + zones.updraft * 0.6 + zones.gust * 1.0
+		local strength = exposure + zones.updraft * 0.6 + zones.gust * info.gust
 		local acceleration = windDirection * WIND_ACCEL * gust * strength
 
 		-- Tornado: drags the rover in, spins it around, and lifts it near the core
@@ -282,10 +345,12 @@ function Storm.affect(rover: Model)
 
 		wind.Force = acceleration * chassis.AssemblyMass
 
-		-- Rain makes the wheels slippery, and the heavy rain core makes it much worse
+		-- Rain makes the wheels slippery, the heavy rain core much more so, and a tornado's grip takes it away
 		for _, wheel in wheels do
-			local targetGrip = wheel.baseGrip * (1 - (1 - MIN_GRIP) * exposure) * (1 - RAIN_CORE_SLIP * zones.rain) * (1 - 0.85 * grab)
-			local targetGrip = wheel.baseGrip * (1 - (1 - MIN_GRIP) * exposure)
+			local targetGrip = wheel.baseGrip
+				* (1 - (1 - MIN_GRIP) * exposure)
+				* (1 - RAIN_CORE_SLIP * zones.rain)
+				* (1 - 0.85 * grab)
 			if math.abs(targetGrip - wheel.currentGrip) > 0.02 then
 				wheel.currentGrip = targetGrip
 				local old = wheel.part.CustomPhysicalProperties

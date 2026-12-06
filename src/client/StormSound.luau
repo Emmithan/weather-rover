@@ -134,7 +134,7 @@ function StormSound.start()
 		local position = camera.CFrame.Position
 
 		local exposure = StormInfo.intensityAt(position, storm)
-		local wide = { center = storm.center, intensity = storm.intensity, radius = storm.radius * 3 }
+		local wide = StormInfo.widen(storm, 3)
 		local approaching = StormInfo.intensityAt(position, wide)
 		local zones = StormInfo.zones(position, storm)
 

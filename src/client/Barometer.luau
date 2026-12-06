@@ -46,7 +46,7 @@ local function measure(position: Vector3): number
 	local storm = StormInfo.get()
 	-- Pressure reacts to a storm well before it reaches you
 	local level = Players.LocalPlayer:GetAttribute("BarometerLevel") or 0
-	local wide = { center = storm.center, intensity = storm.intensity, radius = storm.radius * Upgrades.barometerRange(level) }
+	local wide = StormInfo.widen(storm, Upgrades.barometerRange(level))
 	local exposure = StormInfo.intensityAt(position, wide)
 	local brewing = ReplicatedStorage:GetAttribute("StormBrewing") or 0
 

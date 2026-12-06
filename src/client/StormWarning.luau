@@ -48,7 +48,7 @@ function StormWarning.start()
 	local panel = Instance.new("Frame")
 	panel.AnchorPoint = Vector2.new(1, 1)
 	panel.Position = UDim2.new(1, -16, 1, -16)
-	panel.Size = UDim2.fromOffset(300, 104)
+	panel.Size = UDim2.fromOffset(340, 104)
 	panel.BackgroundColor3 = Color3.fromRGB(15, 20, 28)
 	panel.BackgroundTransparency = 0.2
 	panel.BorderSizePixel = 0
@@ -91,7 +91,7 @@ function StormWarning.start()
 		end
 
 		local toStorm = Vector3.new(storm.center.X - position.X, 0, storm.center.Z - position.Z)
-		local edge = toStorm.Magnitude - storm.radius
+		local edge = StormInfo.edgeDistance(position, storm)
 		local closing = 0
 		if toStorm.Magnitude > 1 then
 			closing = storm.direction:Dot(-toStorm.Unit)
@@ -125,7 +125,8 @@ function StormWarning.start()
 
 		if edge > 0 then
 			local trend = if closing > 0.2 then "approaching" else "moving away"
-			detailLabel.Text = string.format("Edge %d studs %s - %s", math.floor(edge), compass(position, storm.center), trend)
+			local typeName = (StormInfo.TYPES[storm.kind] or StormInfo.TYPES.supercell).name
+			detailLabel.Text = string.format("%s - %d studs %s - %s", typeName, math.floor(edge), compass(position, storm.center), trend)
 		else
 			detailLabel.Text = "Drive out of the storm"
 		end

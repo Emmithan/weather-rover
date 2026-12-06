@@ -16,7 +16,6 @@ local VIEW_CELLS = 36 -- cells across the visible map (the spare ones hide the s
 local LEVELS = { 8, 22, 56, 114 } -- studs per cell at each zoom level (press M); the last shows the whole map
 
 local RADAR_CELLS = 28 -- radar resolution: cells per side (lower is cheaper)
-local RADAR_COVER = 1.2 -- how far the radar reaches, as a multiple of the storm radius
 local RADAR_RATE = 8 -- radar refreshes per second
 
 local CYAN = Color3.fromRGB(0, 220, 255)
@@ -351,29 +350,40 @@ function Minimap.start()
 		end
 	end
 
-	-- Samples the storm's reflectivity across a grid and colors the radar cells
+	-- Samples the storm's reflectivity across the area the map shows, and colors the radar cells
 	local radarShown = false
-	local function updateRadar(storm, active: boolean)
-		if not active then
-			if radarShown then
-				radarShown = false
-				legend.Visible = false
-				for _, radarCell in cells do
-					radarCell.frame.Visible = false
-				end
+
+	local function hideRadar()
+		if radarShown then
+			radarShown = false
+			for _, radarCell in cells do
+				radarCell.frame.Visible = false
 			end
+		end
+	end
+
+	local function updateRadar(storm, active: boolean, position: Vector3)
+		legend.Visible = active
+		if not active then
+			hideRadar()
+			return
+		end
+
+		-- The radar covers what the map is showing, so it gets sharper as you zoom in
+		local reach = VIEW_CELLS * cell / 2 * 1.1
+		local footprint = storm.radius * math.max(storm.stretch, 1) * 1.2
+		local gap = Vector2.new(storm.center.X - position.X, storm.center.Z - position.Z).Magnitude
+		if gap > footprint + reach * 1.5 then
+			hideRadar()
 			return
 		end
 
 		radarShown = true
-		legend.Visible = true
-
-		local reach = storm.radius * RADAR_COVER
 		local cellSize = reach * 2 / RADAR_CELLS / size * 1.08 -- a little overlap hides gaps
 
 		for _, radarCell in cells do
-			local x = storm.center.X + radarCell.u * reach
-			local z = storm.center.Z + radarCell.v * reach
+			local x = position.X + radarCell.u * reach
+			local z = position.Z + radarCell.v * reach
 			local dbz = StormInfo.reflectivity(Vector3.new(x, 0, z), storm)
 			local color = radarColor(dbz)
 
@@ -439,7 +449,7 @@ function Minimap.start()
 		radarTimer += dt
 		if radarTimer >= 1 / RADAR_RATE then
 			radarTimer = 0
-			updateRadar(storm, active)
+			updateRadar(storm, active, position)
 		end
 
 		-- Tornado ring

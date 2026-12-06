@@ -16,7 +16,7 @@ local function measure(position: Vector3, player: Player)
 	local storm = StormInfo.get()
 	local exposure = StormInfo.intensityAt(position, storm)
 	local level = player:GetAttribute("BarometerLevel") or 0
-	local wide = { center = storm.center, intensity = storm.intensity, radius = storm.radius * Upgrades.barometerRange(level) }
+	local wide = StormInfo.widen(storm, Upgrades.barometerRange(level))
 	local nearby = StormInfo.intensityAt(position, wide)
 	local brewing = ReplicatedStorage:GetAttribute("StormBrewing") or 0
 

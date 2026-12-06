@@ -8,10 +8,10 @@ local Vegetation = require(script.Vegetation)
 local Puddles = require(script.Puddles)
 local Rover = require(script.Rover)
 local Traction = require(script.Traction)
-local Sites = require(script.Sites)
 local Storm = require(script.Storm)
 local Hull = require(script.Hull)
 local Recovery = require(script.Recovery)
+local Sites = require(script.Sites)
 local Progress = require(script.Progress)
 
 -- Nobody spawns until the terrain exists, or they'd fall into the void

@@ -179,7 +179,7 @@ function Compass.start()
 		stormMarker.Visible = active
 		if active then
 			place(stormMarker, MapData.bearing(position, storm.center), heading)
-			local edgeDistance = MapData.flatDistance(position, storm.center) - storm.radius
+			local edgeDistance = StormInfo.edgeDistance(position, storm)
 			stormText.Text = if edgeDistance <= 0 then "IN STORM" else string.format("STORM %d", math.floor(edgeDistance))
 		else
 			stormText.Text = ""

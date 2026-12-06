@@ -5,212 +5,221 @@ local StormInfo = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild(
 
 local StormCloud = {}
 
-local SEED = 11 -- change for a different cloud shape
 local CLOUD_BASE = 240 -- height of the underside, in studs
 local SHAFT_BOTTOM = -90 -- rain columns reach below the terrain so they never end in mid-air
 
 local TONE_FORMING = Color3.fromRGB(150, 156, 166) -- puffs start out lighter and darken as the storm grows
 local FLASH_COLOR = Color3.fromRGB(190, 205, 255)
 
-local function lerp(a: number, b: number, t: number): number
-	return a + (b - a) * t
-end
-
 function StormCloud.start()
-	local radius = StormInfo.get().radius
-	local zones = StormInfo.ZONES
-	local rng = Random.new(SEED)
-
 	local folder = Instance.new("Folder")
 	folder.Name = "StormCloud"
 
-	local function newPart(): Part
-		local part = Instance.new("Part")
-		part.Anchored = true
-		part.CanCollide = false
-		part.CanQuery = false
-		part.CanTouch = false
-		part.CastShadow = false
-		part.TopSurface = Enum.SurfaceType.Smooth
-		part.BottomSurface = Enum.SurfaceType.Smooth
-		part.Parent = folder
-		return part
-	end
-
-	-- Positions are in the storm's own frame: r is to its right, f is toward its direction of travel
 	local puffs = {}
-	local function addPuff(group: string, r: number, f: number, height: number, width: number, thickness: number, depth: number, shade: number, yaw: number?)
-		local part = newPart()
-		part.Name = "Puff_" .. group
-		part.Material = Enum.Material.SmoothPlastic
+	local shafts = {}
+	local allParts = {}
+	local frames = {}
+	local built = { kind = nil, seed = nil, radius = nil, stretch = nil }
+	local shaftTop = CLOUD_BASE + 8
 
-		local mesh = Instance.new("SpecialMesh")
-		mesh.MeshType = Enum.MeshType.Sphere
-		mesh.Parent = part
+	-- Builds the cloud for one storm. Called again whenever a new storm appears.
+	local function build(storm)
+		folder:ClearAllChildren()
+		table.clear(puffs)
+		table.clear(shafts)
 
-		table.insert(puffs, {
-			part = part,
-			group = group,
-			r = r,
-			f = f,
-			h = height,
-			size = Vector3.new(width, thickness, depth),
-			color = Color3.fromRGB(shade, shade + 4, shade + 14),
-			yaw = yaw or 0,
-			phase = rng:NextNumber(0, math.pi * 2),
-			flash = 0,
-			lit = false,
-		})
-	end
+		local layout = StormInfo.layout(storm)
+		local R, S = storm.radius, storm.stretch
+		local L = R * S
+		local k = math.clamp(R / 120, 0.8, 2.4) -- puffs grow with the storm
+		local ks = math.sqrt(k)
+		local rng = Random.new(storm.seed)
 
-	-- Dark flat underbelly over the whole footprint
-	for _ = 1, 22 do
-		local angle = rng:NextNumber(0, math.pi * 2)
-		local distance = radius * 0.85 * math.sqrt(rng:NextNumber())
-		local width = rng:NextNumber(50, 85)
-		addPuff(
-			"belly",
-			math.sin(angle) * distance,
-			math.cos(angle) * distance,
-			CLOUD_BASE + rng:NextNumber(0, 18),
-			width,
-			rng:NextNumber(18, 28),
-			width * rng:NextNumber(0.8, 1.15),
-			rng:NextNumber(50, 62)
-		)
-	end
+		local function newPart(): Part
+			local part = Instance.new("Part")
+			part.Anchored = true
+			part.CanCollide = false
+			part.CanQuery = false
+			part.CanTouch = false
+			part.CastShadow = false
+			part.TopSurface = Enum.SurfaceType.Smooth
+			part.BottomSurface = Enum.SurfaceType.Smooth
+			part.Parent = folder
+			return part
+		end
 
-	-- The main tower rises above the updraft, leaning slightly forward and getting brighter toward the top
-	local updraft = zones.updraft
-	for level = 0, 4 do
-		local height = CLOUD_BASE + 22 + level * 30
-		local ring = 38 - level * 5
-		local width = 58 - level * 6
-		local lean = level * 0.03 * radius
+		-- r is to the storm's right and f is along its path, both in studs
+		local function addPuff(group: string, r: number, f: number, height: number, width: number, thickness: number, depth: number, shade: number, yaw: number?)
+			local part = newPart()
+			part.Name = "Puff_" .. group
+			part.Material = Enum.Material.SmoothPlastic
 
-		for i = 1, 4 do
-			local angle = (i / 4 + level * 0.17) * math.pi * 2 + rng:NextNumber(-0.3, 0.3)
+			local mesh = Instance.new("SpecialMesh")
+			mesh.MeshType = Enum.MeshType.Sphere
+			mesh.Parent = part
+
+			table.insert(puffs, {
+				part = part,
+				group = group,
+				r = r,
+				f = f,
+				h = height,
+				size = Vector3.new(width, thickness, depth),
+				color = Color3.fromRGB(shade, shade + 4, shade + 14),
+				yaw = yaw or 0,
+				phase = rng:NextNumber(0, math.pi * 2),
+				flash = 0,
+				lit = false,
+			})
+		end
+
+		-- Dark flat underbelly over the whole footprint
+		local bellyWidth = 65 * k
+		local bellyCount = math.clamp(math.floor(math.pi * R * L / (bellyWidth * bellyWidth * 0.6)), 16, 60)
+		for _ = 1, bellyCount do
+			local r, f = StormInfo.randomPoint(storm, rng, 0.9)
+			local width = rng:NextNumber(50, 85) * k
 			addPuff(
-				"tower",
-				updraft.right * radius + math.sin(angle) * ring,
-				updraft.forward * radius + lean + math.cos(angle) * ring,
-				height + rng:NextNumber(-4, 4),
+				"belly",
+				r,
+				f,
+				CLOUD_BASE + rng:NextNumber(0, 18),
 				width,
-				34,
-				width * rng:NextNumber(0.85, 1.1),
-				62 + level * 14 + rng:NextNumber(-4, 4)
+				rng:NextNumber(18, 28) * ks,
+				width * rng:NextNumber(0.8, 1.15),
+				rng:NextNumber(50, 62)
 			)
 		end
-	end
 
-	-- Overshooting top: a small bright dome pushing above the tower
-	for _ = 1, 2 do
-		addPuff(
-			"tower",
-			updraft.right * radius + rng:NextNumber(-6, 6),
-			updraft.forward * radius + 0.12 * radius + rng:NextNumber(-6, 6),
-			CLOUD_BASE + 166,
-			26,
-			22,
-			26,
-			128
-		)
-	end
+		-- Towers: rings of puffs that get narrower and brighter toward the top
+		local topHeight = 0
+		for _, tower in layout.towers do
+			topHeight = math.max(topHeight, tower.height)
+			local step = tower.height / math.max(tower.levels - 1, 1)
+			local perLevel = if tower.levels <= 3 then 3 else 4
 
-	-- Anvil: pale and flat, fanning out ahead of the tower
-	for _ = 1, 14 do
-		local fraction = rng:NextNumber()
-		local f = (updraft.forward + (1.0 - updraft.forward) * fraction) * radius
-		local r = updraft.right * radius * (1 - fraction) + rng:NextNumber(-1, 1) * radius * (0.25 + 0.5 * fraction)
-		local width = rng:NextNumber(60, 100)
-		addPuff(
-			"anvil",
-			r,
-			f,
-			CLOUD_BASE + rng:NextNumber(118, 138),
-			width,
-			rng:NextNumber(10, 16),
-			width * rng:NextNumber(0.8, 1.1),
-			rng:NextNumber(108, 128)
-		)
-	end
+			for level = 0, tower.levels - 1 do
+				local t = if tower.levels > 1 then level / (tower.levels - 1) else 0
+				local height = CLOUD_BASE + 20 + t * tower.height
+				local ring = tower.rad * (1.6 - 0.85 * t)
+				local width = tower.rad * (2.4 - 1.0 * t)
+				local thickness = math.min(step * 1.15, tower.rad * 1.6) + tower.rad * 0.25
 
-	-- Wall cloud: a dark lowered lump hanging below the updraft
-	for _ = 1, 4 do
-		local width = rng:NextNumber(30, 44)
-		addPuff(
-			"wall",
-			updraft.right * radius + rng:NextNumber(-16, 16),
-			updraft.forward * radius + 0.12 * radius + rng:NextNumber(-16, 16),
-			CLOUD_BASE - 30 + rng:NextNumber(0, 10),
-			width,
-			rng:NextNumber(14, 20),
-			width * rng:NextNumber(0.85, 1.1),
-			rng:NextNumber(34, 44)
-		)
-	end
+				for i = 1, perLevel do
+					local angle = (i / perLevel + level * 0.17) * math.pi * 2 + rng:NextNumber(-0.3, 0.3)
+					addPuff(
+						"tower",
+						tower.r + math.sin(angle) * ring,
+						tower.f + tower.lean * t + math.cos(angle) * ring,
+						height + rng:NextNumber(-4, 4),
+						width,
+						thickness,
+						width * rng:NextNumber(0.85, 1.1),
+						62 + t * 56 + rng:NextNumber(-4, 4)
+					)
+				end
+			end
 
-	-- Shelf cloud: long horizontal puffs along the gust front, each turned to follow the arc
-	for step = -4, 4 do
-		local angle = math.rad(step * 17.5)
-		addPuff(
-			"shelf",
-			math.sin(angle) * radius * 0.85,
-			math.cos(angle) * radius * 0.85,
-			CLOUD_BASE - 8 + rng:NextNumber(0, 8),
-			58,
-			15,
-			26,
-			rng:NextNumber(74, 84),
-			-angle
-		)
-	end
+			-- Overshooting top: a small bright dome pushing above the tower
+			if tower.dome then
+				for _ = 1, 2 do
+					addPuff(
+						"tower",
+						tower.r + rng:NextNumber(-0.12, 0.12) * tower.rad,
+						tower.f + tower.lean + tower.rad * 0.5 + rng:NextNumber(-0.12, 0.12) * tower.rad,
+						CLOUD_BASE + 20 + tower.height + 26,
+						tower.rad * 0.55,
+						tower.rad * 0.45,
+						tower.rad * 0.55,
+						128
+					)
+				end
+			end
+		end
 
-	-- Rain shafts: columns that show where each kind of rain is falling
-	local shafts = {}
-	local shaftTop = CLOUD_BASE + 8
-	local function addShaft(r: number, f: number, diameter: number, color: Color3, baseTransparency: number)
-		local part = newPart()
-		part.Name = "RainShaft"
-		part.Shape = Enum.PartType.Cylinder
-		part.Material = Enum.Material.SmoothPlastic
-		part.Color = color
-		part.Transparency = 1
-		part.Size = Vector3.new(shaftTop - SHAFT_BOTTOM, diameter, diameter)
-		table.insert(shafts, { part = part, r = r, f = f, base = baseTransparency })
-	end
+		-- Anvil: pale and flat, spreading out ahead of the towers
+		local anvilHeight = CLOUD_BASE + 20 + topHeight * 0.95
+		for _, a in layout.anvil do
+			addPuff(
+				"anvil",
+				a.r,
+				a.f,
+				anvilHeight + rng:NextNumber(-8, 8),
+				a.w,
+				rng:NextNumber(10, 16) * ks,
+				a.w * rng:NextNumber(0.8, 1.1),
+				rng:NextNumber(108, 128)
+			)
+		end
 
-	-- Light rain around the edges
-	for _ = 1, 3 do
-		local angle = rng:NextNumber(0, math.pi * 2)
-		local distance = radius * 0.65 * math.sqrt(rng:NextNumber())
-		addShaft(
-			math.sin(angle) * distance,
-			math.cos(angle) * distance,
-			rng:NextNumber(36, 60),
-			Color3.fromRGB(150, 165, 185),
-			0.94
-		)
-	end
+		-- Wall cloud: a dark lowered lump (only supercells have one)
+		if layout.wall and layout.wall.cloud then
+			for _ = 1, 4 do
+				local width = rng:NextNumber(30, 44) * k
+				addPuff(
+					"wall",
+					layout.wall.r + rng:NextNumber(-16, 16) * k,
+					layout.wall.f + rng:NextNumber(-16, 16) * k,
+					CLOUD_BASE - 30 + rng:NextNumber(0, 10),
+					width,
+					rng:NextNumber(14, 20) * ks,
+					width * rng:NextNumber(0.85, 1.1),
+					rng:NextNumber(34, 44)
+				)
+			end
+		end
 
-	-- Heavy rain core: a wide dark column with a denser one inside it
-	local rain = zones.rain
-	addShaft(rain.right * radius, rain.forward * radius, rain.radius * radius * 2 * 1.1, Color3.fromRGB(105, 118, 138), 0.9)
-	addShaft(rain.right * radius, rain.forward * radius, rain.radius * radius * 2 * 0.65, Color3.fromRGB(80, 92, 112), 0.8)
+		-- Shelf cloud: long horizontal puffs along the gust front, each turned to follow its curve
+		for _, s in layout.shelf do
+			addPuff(
+				"shelf",
+				s.r,
+				s.f,
+				CLOUD_BASE - 8 + rng:NextNumber(0, 8),
+				s.len,
+				15 * ks,
+				s.len * 0.45,
+				rng:NextNumber(74, 84),
+				s.yaw
+			)
+		end
 
-	-- Hail core: pale and slightly green
-	local hail = zones.hail
-	addShaft(hail.right * radius, hail.forward * radius, hail.radius * radius * 2 * 0.7, Color3.fromRGB(208, 232, 226), 0.8)
+		-- Rain shafts: columns that show where each kind of rain is falling
+		local function addShaft(r: number, f: number, diameter: number, color: Color3, baseTransparency: number)
+			local part = newPart()
+			part.Name = "RainShaft"
+			part.Shape = Enum.PartType.Cylinder
+			part.Material = Enum.Material.SmoothPlastic
+			part.Color = color
+			part.Transparency = 1
+			part.Size = Vector3.new(shaftTop - SHAFT_BOTTOM, diameter, diameter)
+			table.insert(shafts, { part = part, r = r, f = f, base = baseTransparency })
+		end
 
-	-- Everything gets moved together once per frame
-	local allParts = {}
-	for _, puff in puffs do
-		table.insert(allParts, puff.part)
+		for _ = 1, 3 do
+			local r, f = StormInfo.randomPoint(storm, rng, 0.7)
+			addShaft(r, f, rng:NextNumber(36, 60) * k, Color3.fromRGB(150, 165, 185), 0.94)
+		end
+		for _, c in layout.rain do
+			addShaft(c.r, c.f, c.rad * 2 * 1.1, Color3.fromRGB(105, 118, 138), 0.9)
+			if c.heavy then
+				addShaft(c.r, c.f, c.rad * 2 * 0.65, Color3.fromRGB(80, 92, 112), 0.8)
+			end
+		end
+		for _, c in layout.hail do
+			addShaft(c.r, c.f, c.rad * 2 * 0.7, Color3.fromRGB(208, 232, 226), 0.8)
+		end
+
+		-- Everything gets moved together once per frame
+		allParts = {}
+		for _, puff in puffs do
+			table.insert(allParts, puff.part)
+		end
+		for _, shaft in shafts do
+			table.insert(allParts, shaft.part)
+		end
+		frames = table.create(#allParts)
 	end
-	for _, shaft in shafts do
-		table.insert(allParts, shaft.part)
-	end
-	local frames = table.create(#allParts)
 
 	-- A lightning strike lights up the puffs near it
 	task.spawn(function()
@@ -219,7 +228,7 @@ function StormCloud.start()
 			for _, puff in puffs do
 				local position = puff.part.Position
 				local distance = Vector2.new(position.X - ground.X, position.Z - ground.Z).Magnitude
-				local strength = math.clamp(1 - distance / 120, 0, 1)
+				local strength = math.clamp(1 - distance / 160, 0, 1)
 				puff.flash = math.max(puff.flash, strength, 0.2)
 			end
 		end)
@@ -241,6 +250,13 @@ function StormCloud.start()
 		if not visible then
 			center = nil
 			return
+		end
+
+		-- A new storm, or a different shape: build its cloud
+		if built.kind ~= storm.kind or built.seed ~= storm.seed or built.radius ~= storm.radius or built.stretch ~= storm.stretch then
+			build(storm)
+			built.kind, built.seed, built.radius, built.stretch = storm.kind, storm.seed, storm.radius, storm.stretch
+			lastIntensity = -1
 		end
 
 		-- Glide toward the storm's published position (it updates 10 times a second)
