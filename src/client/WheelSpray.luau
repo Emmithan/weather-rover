@@ -31,6 +31,7 @@ local MUD_COLORS = {
 	[Enum.Material.Sand] = Color3.fromRGB(160, 140, 100),
 	[Enum.Material.Rock] = Color3.fromRGB(110, 108, 106),
 	[Enum.Material.Grass] = Color3.fromRGB(84, 70, 52),
+	[Enum.Material.Snow] = Color3.fromRGB(238, 242, 247),
 }
 
 local started = false
@@ -266,7 +267,8 @@ function WheelSpray.start()
 			else
 				data.splash.Rate = 0
 				data.mist.Rate = 0
-				data.mud.Rate = if data.grounded then MUD_RATE * factor * mudAmount else 0
+				local powder = data.material == Enum.Material.Snow
+				data.mud.Rate = if data.grounded then MUD_RATE * factor * (if powder then 1.4 else mudAmount) else 0
 
 				if data.material ~= data.colorMaterial then
 					data.colorMaterial = data.material

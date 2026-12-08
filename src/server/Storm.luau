@@ -5,6 +5,7 @@ local RunService = game:GetService("RunService")
 
 local StormInfo = require(ReplicatedStorage.Shared.StormInfo)
 local World = require(script.Parent.World)
+local Climate = require(ReplicatedStorage.Shared.Climate)
 
 local Storm = {}
 
@@ -48,6 +49,11 @@ local START_PER_SPEED = 30
 local WIND_ACCEL = 28 -- sideways push at full strength (gravity is 196)
 local MIN_GRIP = 0.45 -- fraction of normal grip left under full-strength rain
 local RAIN_CORE_SLIP = 0.35 -- extra grip lost in a heavy rain core (on top of normal rain)
+
+-- Biome weather
+local DUST_PUSH = 0.6 -- how hard a dust storm's wind shoves the rover (1 = as hard as a full storm's wind)
+local SNOW_SLIP = 0.3 -- grip lost in falling snow, on top of the rain slip
+local SNOW_GROUND_SLIP = 0.12 -- grip lost on the high mountains' packed snow
 
 -- Lightning (severe storms only)
 local STRIKE_MIN_GAP = 2.5
@@ -632,6 +638,15 @@ function Storm.affect(rover: Model)
 			end
 		end
 
+		-- Biome weather: dust storms shove you around, and snow (falling, or packed on the high mountains) makes the ground slippery
+		local biomeTime = Climate.time()
+		local dust = Climate.dustAt(position, biomeTime)
+		if dust > 0.02 then
+			push += Climate.WIND * dust * DUST_PUSH
+		end
+		local snow = Climate.snowAt(position, rain, biomeTime)
+		local ice = Climate.groundSnow(position)
+
 		-- Wind comes in gusts that rise and fall
 		local gust = math.clamp(0.7 + math.noise(os.clock() * 0.4, 3.7) * 1.2, 0.2, 1.3)
 		local acceleration = push * WIND_ACCEL * gust
@@ -671,7 +686,12 @@ function Storm.affect(rover: Model)
 
 		-- Rain makes the wheels slippery, a heavy core much more so, and a tornado's grip takes it away
 		for _, wheel in wheels do
-			local targetGrip = wheel.baseGrip * (1 - (1 - MIN_GRIP) * rain) * (1 - RAIN_CORE_SLIP * core) * (1 - 0.85 * grab)
+				local targetGrip = wheel.baseGrip
+				* (1 - (1 - MIN_GRIP) * rain)
+				* (1 - RAIN_CORE_SLIP * core)
+				* (1 - 0.85 * grab)
+				* (1 - SNOW_SLIP * snow)
+				* (1 - SNOW_GROUND_SLIP * ice)
 			if math.abs(targetGrip - wheel.currentGrip) > 0.02 then
 				wheel.currentGrip = targetGrip
 				local old = wheel.part.CustomPhysicalProperties

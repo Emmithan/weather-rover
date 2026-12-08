@@ -6,6 +6,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local StormInfo = require(Shared:WaitForChild("StormInfo"))
 local Weather = require(Shared:WaitForChild("Weather"))
 local Upgrades = require(Shared:WaitForChild("Upgrades"))
+local BiomeVisuals = require(script.Parent.BiomeVisuals)
 
 local Barometer = {}
 
@@ -79,6 +80,7 @@ function Barometer.start()
 	corner.Parent = panel
 
 	makeLabel(panel, "BAROMETER", 8, 13, Color3.fromRGB(0, 220, 255), Enum.TextXAlignment.Left)
+	local climateLabel = makeLabel(panel, "", 8, 12, Color3.fromRGB(190, 200, 210), Enum.TextXAlignment.Right)
 	local pressureLabel = makeLabel(panel, "-- hPa", 26, 22, Color3.new(1, 1, 1), Enum.TextXAlignment.Left)
 	local trendLabel = makeLabel(panel, "Calibrating...", 54, 14, NEUTRAL, Enum.TextXAlignment.Left)
 
@@ -147,6 +149,7 @@ function Barometer.start()
 		local target = measure(camera.CFrame.Position)
 		displayed = displayed + (target - displayed) * math.min(dt * 3, 1)
 		pressureLabel.Text = string.format("%.1f hPa", displayed)
+		climateLabel.Text = BiomeVisuals.state.summary
 
 		timer += dt
 		if timer >= SAMPLE_EVERY then

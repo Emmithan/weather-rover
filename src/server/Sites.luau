@@ -8,6 +8,7 @@ local StormInfo = require(ReplicatedStorage.Shared.StormInfo)
 local Upgrades = require(ReplicatedStorage.Shared.Upgrades)
 local Progress = require(script.Parent.Progress)
 local WorldGen = require(ReplicatedStorage.Shared.WorldGen)
+local Climate = require(ReplicatedStorage.Shared.Climate)
 
 local Sites = {}
 
@@ -27,8 +28,13 @@ local function measure(position: Vector3, player: Player)
 		conditions = "unsettled"
 	end
 
+	-- Dust storms and snow squalls count as unsettled weather too (so readings in them pay the bonus)
+	if conditions == "settled" and math.max(Climate.dustAt(position), Climate.squallAt(position)) > 0.3 then
+		conditions = "unsettled"
+	end
+
 	return {
-		temperature = Weather.temperatureAt(position.Y, Lighting.ClockTime),
+		temperature = Climate.temperatureAt(position.X, position.Z, position.Y, Lighting.ClockTime),
 		pressure = Weather.pressure(brewing, nearby),
 		wind = Weather.windSpeed(position.Y, exposure),
 		altitude = position.Y,

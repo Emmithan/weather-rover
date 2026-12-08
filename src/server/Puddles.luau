@@ -2,6 +2,7 @@ local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local StormInfo = require(ReplicatedStorage.Shared.StormInfo)
+local Climate = require(ReplicatedStorage.Shared.Climate)
 
 local Puddles = {}
 
@@ -225,7 +226,10 @@ function Puddles.start()
 					cloud = math.min(zones.overall * 1.5, 1)
 				end
 
-				local drying = evaporation * (1 - STORM_EVAP_CUT * cloud)
+				-- Snow doesn't fill puddles
+				rain *= 1 - Climate.precipSnow(site.position, math.min(rain, 1))
+
+				local drying = evaporation * (1 - STORM_EVAP_CUT * cloud) * Climate.evaporation(site.position.X, site.position.Z)
 				site.level = math.clamp(site.level + (rain * FILL_RATE - drying) * dt, 0, 1)
 				show(site)
 			end

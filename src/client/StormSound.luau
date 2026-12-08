@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 
 local StormInfo = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("StormInfo"))
+local BiomeVisuals = require(script.Parent.BiomeVisuals)
 
 local StormSound = {}
 
@@ -161,7 +162,7 @@ function StormSound.start()
 		local zones = StormInfo.zones(position, storm)
 
 		-- Wind: a faint breeze always, building toward the storm and surging at the gust front and updraft
-		local wind = math.clamp(0.15 + 0.35 * approaching + 0.5 * exposure + 0.7 * zones.gust + 0.5 * zones.updraft, 0, 1)
+		local wind = math.clamp(0.15 + 0.35 * approaching + 0.5 * exposure + 0.7 * zones.gust + 0.5 * zones.updraft + 0.5 * BiomeVisuals.state.dust + 0.3 * BiomeVisuals.state.snow, 0, 1)
 		drive("wind", wind, dt, 1.5, 0.85 + 0.4 * wind)
 
 		-- Rain: a steady patter in the storm that gives way to a roar in the heavy core

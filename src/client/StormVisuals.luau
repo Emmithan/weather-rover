@@ -100,6 +100,7 @@ function StormVisuals.start()
 	rain.Rate = 0
 	rain.Enabled = false
 	rain.Parent = rainPart
+	rain.Name = "Rain"
 
 	local hail = Instance.new("ParticleEmitter")
 	hail.Color = ColorSequence.new(Color3.fromRGB(240, 248, 255))
@@ -113,6 +114,7 @@ function StormVisuals.start()
 	hail.Rate = 0
 	hail.Enabled = false
 	hail.Parent = rainPart
+	hail.Name = "Hail"
 
 	local exposure = 0
 
