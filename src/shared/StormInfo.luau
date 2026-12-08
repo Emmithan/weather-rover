@@ -1,4 +1,6 @@
+local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local StormInfo = {}
 
@@ -21,15 +23,14 @@ local function axes(storm)
 	return forward, forward:Cross(Vector3.yAxis)
 end
 
--- How far a spot is from the middle of the footprint, where 1 is the edge. r is across the storm, f is along its path.
--- power 2 makes an oval, and higher powers make a rounded rectangle (squall lines).
+-- How far a spot is from the middle of the footprint, where 1 is the edge.
+-- power 2 makes an oval, and higher powers make a rounded rectangle.
 local function footprint(r: number, f: number, radius: number, stretch: number, power: number): number
 	local u = math.abs(r) / (radius * stretch)
 	local v = math.abs(f) / radius
 	return (u ^ power + v ^ power) ^ (1 / power)
 end
 
--- How far forward the gust front sits at a given position along the line
 local function ringF(R: number, L: number, power: number, r: number, ring: number): number
 	local u = math.min(math.abs(r) / (L * ring), 1)
 	return R * ring * (1 - u ^ power) ^ (1 / power)
@@ -42,17 +43,16 @@ end
 local function newLayout()
 	return {
 		mirror = 1,
-		updraft = {}, -- violent rotating wind (supercells only)
+		updraft = {},
 		hail = {},
 		rain = {},
-		towers = {}, -- the tall parts of the cloud
-		shelf = {}, -- the low shelf cloud along the gust front
-		anvil = {}, -- the pale flat top
-		wall = { r = 0, f = 0, cloud = false }, -- where a tornado drops from
+		towers = {},
+		shelf = {},
+		anvil = {},
+		wall = { r = 0, f = 0, cloud = false },
 	}
 end
 
--- A fan of anvil puffs spreading forward from a tower
 local function addAnvil(layout, rng: Random, R: number, fromR: number, fromF: number, count: number)
 	for _ = 1, count do
 		local t = rng:NextNumber()
@@ -64,11 +64,23 @@ local function addAnvil(layout, rng: Random, R: number, fromR: number, fromF: nu
 	end
 end
 
+-- A random spot inside an oval footprint, in the storm's own frame
+local function scatter(rng: Random, R: number, S: number, power: number, reach: number): (number, number)
+	for _ = 1, 20 do
+		local r = rng:NextNumber(-1, 1) * R * S * reach
+		local f = rng:NextNumber(-1, 1) * R * reach
+		if footprint(r, f, R, S, power) <= reach then
+			return r, f
+		end
+	end
+	return 0, 0
+end
+
 -- Layouts: every position is in studs from the storm's center ("r" to its right, "f" along its path)
 
 local function buildSupercell(rng: Random, R: number, S: number)
 	local layout = newLayout()
-	local mirror = if rng:NextNumber() < 0.25 then -1 else 1 -- some supercells are mirror images
+	local mirror = if rng:NextNumber() < 0.25 then -1 else 1
 	layout.mirror = mirror
 
 	local function j(value: number): number
@@ -114,7 +126,6 @@ local function buildSquall(rng: Random, R: number, S: number)
 		return ringF(R, L, power, r, ring)
 	end
 
-	-- Heavy rain: a band along the whole line, just behind the gust front
 	local rainSpacing = R * 0.75
 	local rainCount = math.max(math.floor(1.8 * L / rainSpacing), 3)
 	for i = 0, rainCount do
@@ -122,13 +133,11 @@ local function buildSquall(rng: Random, R: number, S: number)
 		table.insert(layout.rain, comp(r, front(r) - 0.5 * R, R * rng:NextNumber(0.42, 0.55), rng:NextNumber() < 0.65))
 	end
 
-	-- A few hail cores embedded in the line
 	for _ = 1, rng:NextInteger(2, 4) do
 		local r = rng:NextNumber(-0.7, 0.7) * L
 		table.insert(layout.hail, comp(r, front(r) - 0.5 * R, R * rng:NextNumber(0.24, 0.32)))
 	end
 
-	-- A row of towering cumulus along the front
 	local towerCount = math.clamp(math.floor(1.8 * L / (R * 1.9)), 4, 9)
 	for i = 0, towerCount - 1 do
 		local r = (-0.85 + 1.7 * i / (towerCount - 1)) * L
@@ -143,7 +152,6 @@ local function buildSquall(rng: Random, R: number, S: number)
 		})
 	end
 
-	-- Shelf cloud: a long low roll along the leading edge, each piece turned to follow the line
 	local shelfCount = math.clamp(math.floor(1.9 * L / (R * 0.75)), 8, 22)
 	for i = 0, shelfCount - 1 do
 		local r = (-0.95 + 1.9 * i / (shelfCount - 1)) * L
@@ -151,14 +159,12 @@ local function buildSquall(rng: Random, R: number, S: number)
 		table.insert(layout.shelf, { r = r, f = front(r) + 0.02 * R, yaw = math.atan2(slope, 1), len = R * 0.9 })
 	end
 
-	-- Anvil: a pale strip pushed out ahead of the line
 	local anvilCount = math.clamp(math.floor(1.8 * L / (R * 0.9)), 6, 14)
 	for i = 0, anvilCount - 1 do
 		local r = (-0.9 + 1.8 * i / (anvilCount - 1)) * L
 		table.insert(layout.anvil, { r = r, f = front(r) + R * rng:NextNumber(0.1, 0.5), w = R * rng:NextNumber(0.7, 1.0) })
 	end
 
-	-- A tornado, if one ever forms, spins up somewhere along the line (there's no wall cloud)
 	local wallR = rng:NextNumber(-0.4, 0.4) * L
 	layout.wall = { r = wallR, f = front(wallR) - 0.2 * R, cloud = false }
 	return layout
@@ -173,12 +179,10 @@ local function buildMulticell(rng: Random, R: number, S: number)
 	for i = 1, count do
 		local r, f, rad
 		if i == 1 then
-			-- The strongest cell sits near the middle
 			r, f = rng:NextNumber(-0.1, 0.1) * R * S, rng:NextNumber(-0.1, 0.1) * R
 			rad = R * rng:NextNumber(0.22, 0.28)
 			main = { r = r, f = f }
 		else
-			-- The others ring around it
 			local angle = offsetAngle + (i - 1) / (count - 1) * math.pi * 2 + rng:NextNumber(-0.4, 0.4)
 			local distance = R * rng:NextNumber(0.4, 0.62)
 			r, f = math.sin(angle) * distance * S, math.cos(angle) * distance
@@ -193,7 +197,6 @@ local function buildMulticell(rng: Random, R: number, S: number)
 			)
 		end
 
-		-- Cells are at different stages of life, so their towers differ in height
 		local levels = rng:NextInteger(3, 5)
 		table.insert(layout.towers, {
 			r = r,
@@ -221,26 +224,73 @@ local function buildPulse(rng: Random, R: number, S: number)
 	return layout
 end
 
+-- A broad blanket of rain: steady rain everywhere, with heavy rain cells scattered through it
+local function buildShower(rng: Random, R: number, S: number, thunder: boolean)
+	local layout = newLayout()
+
+	local cells = math.min(rng:NextInteger(2, 4) + math.floor(R * S / 300), 9)
+	for _ = 1, cells do
+		local r, f = scatter(rng, R, S, 2.2, 0.7)
+		table.insert(layout.rain, comp(r, f, R * rng:NextNumber(0.13, 0.24), true))
+	end
+
+	-- Thundery showers get low, lumpy towers over the heaviest rain (no anvil, and never any lightning)
+	if thunder then
+		for _, core in layout.rain do
+			if rng:NextNumber() < 0.7 then
+				table.insert(layout.towers, {
+					r = core.r,
+					f = core.f,
+					rad = core.rad * 0.7,
+					levels = rng:NextInteger(2, 3),
+					height = rng:NextNumber(55, 100),
+					lean = 0,
+					dome = false,
+				})
+			end
+		end
+	end
+	return layout
+end
+
 -- The kinds of storm. Tweak these numbers to change how often each appears and how it behaves.
+-- group: "severe" storms and "shower" blankets spawn on separate timers (see Storm.luau)
+-- severity: how strongly the storm counts for fog, darkness, pressure and sound (showers count about half)
+-- edge: how soft the footprint's edge is (1 = fades from the middle, lower = a flatter blanket)
 StormInfo.TYPES = {
 	supercell = {
 		name = "Supercell",
-		weight = 35, -- how often it's picked, relative to the others
-		power = 2, -- footprint shape (2 = oval, higher = more rectangular)
-		size = { 220, 340 }, -- radius range, in studs
-		stretch = { 1.0, 1.25 }, -- how much longer than deep it is
-		speed = 9, -- studs per second
-		timing = { 40, 120, 45 }, -- seconds forming, at full strength, and fading
-		tornado = 0.6, -- chance of a tornado
-		strikes = 1.0, -- time between lightning strikes (lower = more lightning)
-		gust = 1.0, -- strength of the gust front's wind surge
-		ring = 0.85, -- where the gust front sits (fraction of the footprint)
+		group = "severe",
+		weight = 35,
+		severe = true,
+		severity = 1,
+		lightning = true,
+		thunder = true,
+		wind = 1,
+		power = 2,
+		size = { 220, 340 },
+		stretch = { 1.0, 1.25 },
+		speed = 9,
+		timing = { 40, 120, 45 },
+		tornado = 0.6,
+		strikes = 1.0,
+		gust = 1.0,
+		ring = 0.85,
 		gustWidth = 0.14,
+		edge = 1,
+		rainDbz = 55,
+		shield = 32,
 		build = buildSupercell,
 	},
 	squall = {
 		name = "Squall line",
+		group = "severe",
 		weight = 30,
+		severe = true,
+		severity = 1,
+		lightning = true,
+		thunder = true,
+		wind = 1,
 		power = 3.5,
 		size = { 140, 180 },
 		stretch = { 3.0, 4.5 },
@@ -251,11 +301,20 @@ StormInfo.TYPES = {
 		gust = 1.8,
 		ring = 0.85,
 		gustWidth = 0.18,
+		edge = 1,
+		rainDbz = 55,
+		shield = 32,
 		build = buildSquall,
 	},
 	multicell = {
 		name = "Multicell cluster",
+		group = "severe",
 		weight = 20,
+		severe = true,
+		severity = 1,
+		lightning = true,
+		thunder = true,
+		wind = 1,
 		power = 2.4,
 		size = { 260, 380 },
 		stretch = { 1.0, 1.3 },
@@ -266,11 +325,20 @@ StormInfo.TYPES = {
 		gust = 1.0,
 		ring = 0.85,
 		gustWidth = 0.14,
+		edge = 1,
+		rainDbz = 55,
+		shield = 32,
 		build = buildMulticell,
 	},
 	pulse = {
 		name = "Pulse storm",
+		group = "severe",
 		weight = 15,
+		severe = true,
+		severity = 1,
+		lightning = true,
+		thunder = true,
+		wind = 1,
 		power = 2,
 		size = { 150, 220 },
 		stretch = { 1.0, 1.0 },
@@ -281,81 +349,173 @@ StormInfo.TYPES = {
 		gust = 1.3,
 		ring = 0.85,
 		gustWidth = 0.14,
+		edge = 1,
+		rainDbz = 55,
+		shield = 32,
 		build = buildPulse,
+	},
+	shower = {
+		name = "Rain showers",
+		group = "shower",
+		weight = 60,
+		severe = false,
+		severity = 0.5,
+		lightning = false,
+		thunder = false,
+		wind = 0.12,
+		power = 2.2,
+		size = { 250, 750 },
+		stretch = { 1.5, 2.5 },
+		maxLength = 1500, -- longest a shower can be from its center to its end, in studs
+		speed = 4,
+		timing = { 50, 200, 70 },
+		tornado = 0,
+		strikes = 1,
+		gust = 0,
+		ring = 0.85,
+		gustWidth = 0.14,
+		edge = 0.5,
+		rainDbz = 47,
+		shield = 27,
+		build = function(rng: Random, R: number, S: number)
+			return buildShower(rng, R, S, false)
+		end,
+	},
+	thundershower = {
+		name = "Thundery showers",
+		group = "shower",
+		weight = 40,
+		severe = false,
+		severity = 0.55,
+		lightning = false,
+		thunder = true,
+		wind = 0.2,
+		power = 2.2,
+		size = { 250, 750 },
+		stretch = { 1.5, 2.5 },
+		maxLength = 1500, -- longest a shower can be from its center to its end, in studs
+		speed = 4,
+		timing = { 50, 170, 70 },
+		tornado = 0,
+		strikes = 1,
+		gust = 0,
+		ring = 0.85,
+		gustWidth = 0.14,
+		edge = 0.5,
+		rainDbz = 50,
+		shield = 30,
+		build = function(rng: Random, R: number, S: number)
+			return buildShower(rng, R, S, true)
+		end,
 	},
 }
 
 local TYPES = StormInfo.TYPES
 local ZONE_KINDS = { "updraft", "hail", "rain" }
 
--- Reads the current storm from values the server publishes
-function StormInfo.get()
-	return {
-		phase = ReplicatedStorage:GetAttribute("StormPhase") or "calm",
-		kind = ReplicatedStorage:GetAttribute("StormKind") or "supercell",
-		seed = ReplicatedStorage:GetAttribute("StormSeed") or 1,
-		center = Vector3.new(
-			ReplicatedStorage:GetAttribute("StormX") or 0,
-			0,
-			ReplicatedStorage:GetAttribute("StormZ") or 0
-		),
-		direction = Vector3.new(
-			ReplicatedStorage:GetAttribute("StormDirX") or 0,
-			0,
-			ReplicatedStorage:GetAttribute("StormDirZ") or 1
-		),
-		radius = ReplicatedStorage:GetAttribute("StormRadius") or 240,
-		stretch = ReplicatedStorage:GetAttribute("StormStretch") or 1,
-		intensity = ReplicatedStorage:GetAttribute("StormIntensity") or 0,
-	}
+-- What the sky looks like when there are no storms at all
+local CALM = {
+	id = 0,
+	phase = "calm",
+	kind = "supercell",
+	seed = 1,
+	center = Vector3.zero,
+	direction = Vector3.new(0, 0, -1),
+	radius = 240,
+	stretch = 1,
+	intensity = 0,
+	rotation = 0,
+	rotPos = Vector3.zero,
+	tornadoStrength = 0,
+}
+
+-- The storms in the world, as the server published them (decoded once per change)
+local cache = { text = nil, list = {}, byId = {} }
+
+function StormInfo.list()
+	local text = ReplicatedStorage:GetAttribute("Storms") or ""
+	if text ~= cache.text then
+		cache.text = text
+		cache.list, cache.byId = {}, {}
+
+		if text ~= "" then
+			local ok, decoded = pcall(function()
+				return HttpService:JSONDecode(text)
+			end)
+			if ok and type(decoded) == "table" then
+				for _, d in decoded do
+					if TYPES[d.k] then
+						local storm = {
+							id = d.id,
+							kind = d.k,
+							seed = d.sd,
+							phase = d.p,
+							center = Vector3.new(d.x, 0, d.z),
+							direction = Vector3.new(d.dx, 0, d.dz),
+							radius = d.r,
+							stretch = d.s,
+							intensity = d.i,
+							rotation = d.ro or 0,
+							rotPos = Vector3.new(d.rx or 0, 0, d.rz or 0),
+							tornadoStrength = d.ts or 0,
+						}
+						table.insert(cache.list, storm)
+						cache.byId[storm.id] = storm
+					end
+				end
+			end
+		end
+	end
+	return cache.list
 end
 
--- A copy of the storm with a bigger (or smaller) footprint, for things that react before the storm arrives
-function StormInfo.widen(storm, factor: number)
+function StormInfo.find(id: number)
+	StormInfo.list()
+	return cache.byId[id]
+end
+
+-- A single storm, whether you hand over one storm or the combined view
+local function one(storm)
+	if storm.all then
+		return storm.primary
+	end
+	return storm
+end
+
+-- A copy of a storm with a bigger (or smaller) footprint, for things that react before it arrives
+local function widened(storm, factor: number)
+	if factor == 1 then
+		return storm
+	end
 	local copy = table.clone(storm)
 	copy.radius = storm.radius * factor
 	return copy
 end
 
--- The layout is worked out from the storm's seed, so the server and every player agree on it
-local cache = { kind = nil, seed = nil, radius = nil, stretch = nil, layout = nil }
-
-function StormInfo.layout(storm)
-	local kind = if TYPES[storm.kind] then storm.kind else "supercell"
-	local seed = storm.seed or 1
-	local stretch = storm.stretch or 1
-
-	if cache.layout and cache.kind == kind and cache.seed == seed and cache.radius == storm.radius and cache.stretch == stretch then
-		return cache.layout
+function StormInfo.widen(storm, factor: number)
+	local copy = table.clone(storm)
+	copy.radius = storm.radius * factor
+	if storm.all then
+		copy.factor = storm.factor * factor
 	end
-
-	local layout = TYPES[kind].build(Random.new(seed), storm.radius, stretch)
-	cache.kind, cache.seed, cache.radius, cache.stretch, cache.layout = kind, seed, storm.radius, stretch, layout
-	return layout
+	return copy
 end
 
--- World position of a spot given in the storm's own frame
-function StormInfo.toWorld(storm, r: number, f: number): Vector3
-	local forward, right = axes(storm)
-	return storm.center + right * r + forward * f
-end
-
--- How hard the storm hits a given spot: 0 = clear, 1 = dead center at full strength
-function StormInfo.intensityAt(position: Vector3, storm)
-	storm = storm or StormInfo.get()
+-- Raw strength of one storm at a spot (0 to 1)
+local function intensityOf(position: Vector3, storm): number
 	if storm.intensity <= 0 then
 		return 0
 	end
-
 	local info = TYPES[storm.kind] or TYPES.supercell
 	local forward, right = axes(storm)
 	local offset = Vector3.new(position.X - storm.center.X, 0, position.Z - storm.center.Z)
 	local d = footprint(offset:Dot(right), offset:Dot(forward), storm.radius, storm.stretch or 1, info.power)
-	return smooth(1 - d) * storm.intensity
+	return smooth((1 - d) / (info.edge or 1)) * storm.intensity
 end
 
--- Rough distance in studs to the edge of the storm (negative when you're inside it)
+-- Rough distance in studs to the edge of a storm (negative when you're inside it)
 function StormInfo.edgeDistance(position: Vector3, storm): number
+	storm = one(storm)
 	local info = TYPES[storm.kind] or TYPES.supercell
 	local forward, right = axes(storm)
 	local offset = Vector3.new(position.X - storm.center.X, 0, position.Z - storm.center.Z)
@@ -375,8 +535,145 @@ function StormInfo.edgeDistance(position: Vector3, storm): number
 	return (d - 1) / math.max(gradient, 0.000001)
 end
 
--- A random spot inside the storm, in its own frame (reach 1 is the very edge)
+-- The storm that matters most to whoever's looking: severe storms win unless a shower is far closer
+local function pickPrimary(list, position: Vector3?)
+	local best, bestScore = nil, math.huge
+	for _, s in list do
+		if s.intensity > 0.02 then
+			local severe = TYPES[s.kind].severe
+			local score
+			if position then
+				score = StormInfo.edgeDistance(position, s) - (if severe then 1000 else 0)
+			else
+				score = -s.intensity * (if severe then 2 else 1)
+			end
+			if score < bestScore then
+				best, bestScore = s, score
+			end
+		end
+	end
+	return best
+end
+
+local frame = { time = -1, text = nil, agg = nil }
+
+-- The combined view of every storm. Its single-storm fields (center, direction, kind, ...) describe the most
+-- relevant storm, and the position functions below look at all of them.
+function StormInfo.get()
+	local list = StormInfo.list()
+	local now = os.clock()
+	if frame.agg and frame.text == cache.text and now - frame.time < 0.02 then
+		return frame.agg
+	end
+
+	local position = nil
+	if RunService:IsClient() then
+		local camera = workspace.CurrentCamera
+		if camera then
+			position = camera.CFrame.Position
+		end
+	end
+
+	local primary = pickPrimary(list, position)
+	local p = primary or CALM
+	frame.agg = {
+		all = true,
+		list = list,
+		primary = p,
+		factor = 1,
+		active = primary ~= nil,
+		id = p.id,
+		phase = p.phase,
+		kind = p.kind,
+		seed = p.seed,
+		center = p.center,
+		direction = p.direction,
+		radius = p.radius,
+		stretch = p.stretch,
+		intensity = p.intensity,
+		rotation = p.rotation,
+		rotPos = p.rotPos,
+		tornadoStrength = p.tornadoStrength,
+	}
+	frame.time, frame.text = now, cache.text
+	return frame.agg
+end
+
+-- How hard the weather hits a spot: 0 = clear, 1 = dead center of a full-strength severe storm.
+-- With no storm given this combines all of them, and showers count at their own (lower) severity.
+function StormInfo.intensityAt(position: Vector3, storm)
+	storm = storm or StormInfo.get()
+	if not storm.all then
+		return intensityOf(position, storm)
+	end
+
+	local best = 0
+	for _, s in storm.list do
+		if s.intensity > 0 then
+			local value = intensityOf(position, widened(s, storm.factor)) * (TYPES[s.kind].severity or 1)
+			if value > best then
+				best = value
+			end
+		end
+	end
+	return best
+end
+
+-- The same, but only for severe storms and at full strength (used for damage and wind)
+function StormInfo.severeAt(position: Vector3, factor: number?): number
+	local best = 0
+	for _, s in StormInfo.list() do
+		if s.intensity > 0 and TYPES[s.kind].severe then
+			best = math.max(best, intensityOf(position, widened(s, factor or 1)))
+		end
+	end
+	return best
+end
+
+-- How strongly thunder-making storms are around a spot. quietOnly counts only those with no lightning (thundery showers).
+function StormInfo.thunderAt(position: Vector3, factor: number?, quietOnly: boolean?): number
+	local best = 0
+	for _, s in StormInfo.list() do
+		local info = TYPES[s.kind]
+		if s.intensity > 0 and info.thunder and not (quietOnly and info.lightning) then
+			best = math.max(best, intensityOf(position, widened(s, factor or 1)))
+		end
+	end
+	return best
+end
+
+-- The layout is worked out from the storm's seed, so the server and every player agree on it
+local layouts = {}
+local layoutCount = 0
+
+function StormInfo.layout(storm)
+	storm = one(storm)
+	local kind = if TYPES[storm.kind] then storm.kind else "supercell"
+	local key = string.format("%s:%d:%.1f:%.2f", kind, storm.seed or 1, storm.radius, storm.stretch or 1)
+
+	local layout = layouts[key]
+	if not layout then
+		layout = TYPES[kind].build(Random.new(storm.seed or 1), storm.radius, storm.stretch or 1)
+		layouts[key] = layout
+		layoutCount += 1
+		if layoutCount > 24 then
+			layouts = { [key] = layout }
+			layoutCount = 1
+		end
+	end
+	return layout
+end
+
+-- World position of a spot given in a storm's own frame
+function StormInfo.toWorld(storm, r: number, f: number): Vector3
+	storm = one(storm)
+	local forward, right = axes(storm)
+	return storm.center + right * r + forward * f
+end
+
+-- A random spot inside a storm, in its own frame (reach 1 is the very edge)
 function StormInfo.randomPoint(storm, rng: Random, reach: number?): (number, number)
+	storm = one(storm)
 	reach = reach or 0.85
 	local info = TYPES[storm.kind] or TYPES.supercell
 	local stretch = storm.stretch or 1
@@ -394,6 +691,7 @@ end
 
 -- Where lightning likes to strike: the middle of the updrafts, hail cores and heavy rain cores
 function StormInfo.hotSpots(storm)
+	storm = one(storm)
 	local layout = StormInfo.layout(storm)
 	local spots = {}
 	for _, kind in ZONE_KINDS do
@@ -408,26 +706,24 @@ end
 
 -- World position of the first zone of a kind ("rain", "hail" or "updraft")
 function StormInfo.zoneCenter(name: string, storm): Vector3
-	local list = StormInfo.layout(storm)[name]
-	local first = list and list[1]
+	storm = one(storm)
+	local first = StormInfo.layout(storm)[name][1]
 	if not first then
 		return storm.center
 	end
 	return StormInfo.toWorld(storm, first.r, first.f)
 end
 
--- How strongly each part of the storm affects a spot (0 to 1 each).
--- Returns rain, hail, updraft, gust (the leading-edge surge) and overall.
-function StormInfo.zones(position: Vector3, storm)
-	storm = storm or StormInfo.get()
+-- Where a tornado drops from
+function StormInfo.wallCenter(storm): Vector3
+	storm = one(storm)
+	local wall = StormInfo.layout(storm).wall
+	return StormInfo.toWorld(storm, wall.r, wall.f)
+end
 
-	local result = {
-		rain = 0,
-		hail = 0,
-		updraft = 0,
-		gust = 0,
-		overall = StormInfo.intensityAt(position, storm),
-	}
+-- Every part of one storm at a spot (rain, hail, updraft, gust and overall)
+local function zonesOf(position: Vector3, storm)
+	local result = { rain = 0, hail = 0, updraft = 0, gust = 0, overall = 0 }
 	if storm.intensity <= 0 then
 		return result
 	end
@@ -436,11 +732,15 @@ function StormInfo.zones(position: Vector3, storm)
 	local stretch = storm.stretch or 1
 	local forward, right = axes(storm)
 	local offset = Vector3.new(position.X - storm.center.X, 0, position.Z - storm.center.Z)
-	local r = offset:Dot(right)
-	local f = offset:Dot(forward)
-	local layout = StormInfo.layout(storm)
+	local r, f = offset:Dot(right), offset:Dot(forward)
+	local d = footprint(r, f, storm.radius, stretch, info.power)
+	if d > 1.15 then
+		return result
+	end
 
-	-- The strongest core of each kind wins at any one spot
+	result.overall = smooth((1 - d) / (info.edge or 1)) * storm.intensity
+
+	local layout = StormInfo.layout(storm)
 	for _, kind in ZONE_KINDS do
 		local best = 0
 		for _, c in layout[kind] do
@@ -453,9 +753,8 @@ function StormInfo.zones(position: Vector3, storm)
 		result[kind] = best * storm.intensity
 	end
 
-	-- Gust front: a band along the leading edge of the footprint
-	local d = footprint(r, f, storm.radius, stretch, info.power)
-	if d > 0.01 then
+	-- Gust front: a band along the leading edge of the footprint (showers don't have one)
+	if (info.gust or 0) > 0 and d > 0.01 then
 		local band = smooth(1 - math.abs(d - info.ring) / info.gustWidth)
 		local u = r / (storm.radius * stretch)
 		local v = f / storm.radius
@@ -467,13 +766,29 @@ function StormInfo.zones(position: Vector3, storm)
 	return result
 end
 
--- Where a tornado drops from
-function StormInfo.wallCenter(storm): Vector3
-	local wall = StormInfo.layout(storm).wall
-	return StormInfo.toWorld(storm, wall.r, wall.f)
+-- How strongly each part of the weather affects a spot (0 to 1 each). With no storm given, the strongest of
+-- each kind across all storms. "overall" counts showers at their own severity; rain cores count in full.
+function StormInfo.zones(position: Vector3, storm)
+	storm = storm or StormInfo.get()
+	if not storm.all then
+		return zonesOf(position, storm)
+	end
+
+	local result = { rain = 0, hail = 0, updraft = 0, gust = 0, overall = 0 }
+	for _, s in storm.list do
+		if s.intensity > 0 then
+			local z = zonesOf(position, s)
+			result.rain = math.max(result.rain, z.rain)
+			result.hail = math.max(result.hail, z.hail)
+			result.updraft = math.max(result.updraft, z.updraft)
+			result.gust = math.max(result.gust, z.gust)
+			result.overall = math.max(result.overall, intensityOf(position, widened(s, storm.factor)) * (TYPES[s.kind].severity or 1))
+		end
+	end
+	return result
 end
 
--- The tornado, if there is one ("none", "forming", "mature" or "roping")
+-- The tornado being shown right now (the one on the ground, or the strongest rotation)
 function StormInfo.tornado()
 	return {
 		phase = ReplicatedStorage:GetAttribute("TornadoPhase") or "none",
@@ -484,12 +799,11 @@ function StormInfo.tornado()
 		),
 		strength = ReplicatedStorage:GetAttribute("TornadoStrength") or 0,
 		rotation = ReplicatedStorage:GetAttribute("TornadoRotation") or 0,
+		stormId = ReplicatedStorage:GetAttribute("TornadoStormId") or 0,
 	}
 end
 
--- Radar reflectivity in dBZ at a spot, like a real weather radar would show (0 = nothing)
-function StormInfo.reflectivity(position: Vector3, storm): number
-	storm = storm or StormInfo.get()
+local function reflectivityOf(position: Vector3, storm): number
 	if storm.intensity <= 0.02 then
 		return 0
 	end
@@ -502,18 +816,19 @@ function StormInfo.reflectivity(position: Vector3, storm): number
 		return 0
 	end
 
-	local zones = StormInfo.zones(position, storm)
+	local zones = zonesOf(position, storm)
 
 	-- Ragged texture that drifts slowly, measured from the storm's center so it travels with it
 	local texture = math.noise(offset.X / 18, offset.Z / 18, os.clock() * 0.04)
 
 	-- Broad area of steady rain, strongest in the middle
-	local shield = smooth(1 - d / 0.95) * storm.intensity
-	local dbz = shield * 32 + shield * texture * 10
+	local shield = smooth((1 - d / 0.95) / (info.edge or 1)) * storm.intensity
+	local dbz = shield * (info.shield or 32) + shield * texture * 10
 
 	-- Heavy rain and hail cores
 	if zones.rain > 0.02 then
-		dbz = math.max(dbz, 22 + zones.rain * 33 + texture * 5 * zones.rain)
+		local peak = info.rainDbz or 55
+		dbz = math.max(dbz, 22 + zones.rain * (peak - 22) + texture * 5 * zones.rain)
 	end
 	if zones.hail > 0.02 then
 		dbz = math.max(dbz, 25 + zones.hail * 47 + texture * 6 * zones.hail)
@@ -522,14 +837,12 @@ function StormInfo.reflectivity(position: Vector3, storm): number
 	-- Weak echo hole: the updraft lifts rain so fast that little falls out of it
 	dbz -= zones.updraft * 30
 
-	-- Tornado signature
-	local tornado = StormInfo.tornado()
-	local hook = math.max(tornado.strength, tornado.rotation)
-	if hook > 0.05 then
-		local rel = Vector3.new(position.X - tornado.position.X, 0, position.Z - tornado.position.Z) / TORNADO_UNIT
+	-- Rotation: a hook echo that builds before a tornado (false alarms only get a weak one), and debris once it's down
+	local hook = math.max(storm.tornadoStrength or 0, storm.rotation or 0)
+	if hook > 0.05 and storm.rotPos then
+		local rel = Vector3.new(position.X - storm.rotPos.X, 0, position.Z - storm.rotPos.Z) / TORNADO_UNIT
 		local pr, pf = rel:Dot(right), rel:Dot(forward)
 
-		-- Hook echo: an arc of rain curling around the rotation. It shows up before a tornado forms, and false alarms only get a weak one.
 		local hookRadius = 0.22
 		local dr, df = pr + hookRadius, pf
 		local ring = math.sqrt(dr * dr + df * df)
@@ -542,21 +855,34 @@ function StormInfo.reflectivity(position: Vector3, storm): number
 			end
 		end
 
-		-- Debris signature: only a real tornado on the ground lofts enough debris to show up
-		if tornado.strength > 0.05 then
+		if (storm.tornadoStrength or 0) > 0.05 then
 			local debris = rel.Magnitude
 			if debris < 0.09 then
-				dbz = math.max(dbz, 40 + 36 * smooth(1 - debris / 0.09) * tornado.strength)
+				dbz = math.max(dbz, 40 + 36 * smooth(1 - debris / 0.09) * storm.tornadoStrength)
 			end
 		end
 	end
 
-	-- Fine line along the gust front (brighter on squall lines)
+	-- Fine line along the gust front
 	if zones.gust > 0.03 then
 		dbz = math.max(dbz, 12 + zones.gust * 16 * info.gust)
 	end
 
 	return math.max(dbz, 0)
+end
+
+-- Radar reflectivity in dBZ at a spot (the strongest echo from any storm)
+function StormInfo.reflectivity(position: Vector3, storm): number
+	storm = storm or StormInfo.get()
+	if not storm.all then
+		return reflectivityOf(position, storm)
+	end
+
+	local best = 0
+	for _, s in storm.list do
+		best = math.max(best, reflectivityOf(position, s))
+	end
+	return best
 end
 
 return StormInfo

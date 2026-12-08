@@ -24,11 +24,20 @@ local LAYERS = {
 
 -- One-shot sounds for when the rover is hit. Add as many as you like.
 local IMPACT_SOUNDS = {
-	"",
+	"rbxassetid://138854741716583",
 }
 
 local TORNADO_HEARING = 300 -- studs: how far away you can hear the tornado roar
 local IMPACT_THRESHOLD = 4 -- hull lost in one moment before an impact sound plays
+
+-- Distant thunder for thundery showers (they have thunder but no lightning)
+local THUNDER_ROLLS = {
+	"rbxassetid://6422152479",
+    "rbxassetid://6347127781",
+    "rbxassetid://6347124455",
+    "rbxassetid://6347123351",
+    "rbxassetid://6347116473"
+}
 
 function StormSound.start()
 	local player = Players.LocalPlayer
@@ -71,6 +80,21 @@ function StormSound.start()
 			table.insert(toLoad, template)
 		end
 	end
+
+	local rolls = {}
+	for _, id in THUNDER_ROLLS do
+		if id ~= "" then
+			local template = Instance.new("Sound")
+			template.Name = "RollTemplate"
+			template.SoundId = id
+			template.Volume = 0
+			template.SoundGroup = group
+			template.Parent = SoundService
+			table.insert(rolls, template)
+			table.insert(toLoad, template)
+		end
+	end
+	local nextRoll = 0
 
 	-- Load everything up front so the first storm doesn't start with silence
 	task.spawn(function()
@@ -148,8 +172,22 @@ function StormSound.start()
 
 		drive("hail", math.clamp(zones.hail * 1.5, 0, 1), dt, 3)
 
-		-- A low rumble that builds as the storm approaches, well before the rain starts
-		drive("rumble", math.clamp(approaching * 1.2, 0, 1), dt, 1)
+		-- Low rumble only near storms that make thunder (plain rain showers stay quiet)
+		local thunder = StormInfo.thunderAt(position, 3)
+		drive("rumble", math.clamp(thunder * 1.2, 0, 1), dt, 1)
+
+		-- Thundery showers: thunder rolls in the distance now and then, with no lightning to go with it
+		local quiet = StormInfo.thunderAt(position, 1.3, true)
+		nextRoll -= dt
+		if quiet > 0.2 and nextRoll <= 0 and #rolls > 0 then
+			nextRoll = rng:NextNumber(6, 18) / (0.5 + quiet)
+			local sound = rolls[rng:NextInteger(1, #rolls)]:Clone()
+			sound.Volume = 0.4 + 0.8 * quiet
+			sound.PlaybackSpeed = rng:NextNumber(0.65, 0.95)
+			sound.Parent = SoundService
+			sound:Play()
+			Debris:AddItem(sound, 12)
+		end
 
 		-- Tornado: a roar that grows and drops in pitch as you get close
 		local tornado = StormInfo.tornado()

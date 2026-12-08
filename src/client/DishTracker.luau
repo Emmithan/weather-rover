@@ -83,11 +83,12 @@ function DishTracker.start()
 		-- The towers are the parts of the storm worth looking at (worked out once per frame)
 		local towers = {}
 		if tracking then
-			for _, tower in StormInfo.layout(storm).towers do
-				table.insert(towers, StormInfo.toWorld(storm, tower.r, tower.f))
-			end
-			if #towers == 0 then
-				table.insert(towers, storm.center)
+			for _, s in StormInfo.list() do
+				if s.intensity > 0.04 and StormInfo.TYPES[s.kind].severe then
+					for _, tower in StormInfo.layout(s).towers do
+						table.insert(towers, StormInfo.toWorld(s, tower.r, tower.f))
+					end
+				end
 			end
 		end
 

@@ -10,6 +10,7 @@ local COMPASS = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" }
 local CALM = Color3.fromRGB(120, 220, 150)
 local WATCH = Color3.fromRGB(255, 190, 60)
 local DANGER = Color3.fromRGB(255, 90, 80)
+local RAIN = Color3.fromRGB(110, 190, 255)
 
 -- Compass direction from one point to another (north is toward -Z, east is +X)
 local function compass(from: Vector3, to: Vector3): string
@@ -62,7 +63,6 @@ function StormWarning.start()
 	local statusLabel = makeLabel(panel, "Clear skies", 28, 20, CALM)
 	local detailLabel = makeLabel(panel, "No storm activity", 56, 14, Color3.fromRGB(180, 190, 200))
 
-	-- Bar showing how hard the storm is hitting you right now
 	local barBack = Instance.new("Frame")
 	barBack.Position = UDim2.fromOffset(12, 84)
 	barBack.Size = UDim2.new(1, -24, 0, 8)
@@ -80,7 +80,7 @@ function StormWarning.start()
 		local storm = StormInfo.get()
 		local position = camera.CFrame.Position
 		local exposure = StormInfo.intensityAt(position, storm)
-		barFill.Size = UDim2.fromScale(exposure, 1)
+		barFill.Size = UDim2.fromScale(math.clamp(exposure, 0, 1), 1)
 
 		if storm.phase == "calm" then
 			statusLabel.Text = "Clear skies"
@@ -90,22 +90,43 @@ function StormWarning.start()
 			return
 		end
 
-		local toStorm = Vector3.new(storm.center.X - position.X, 0, storm.center.Z - position.Z)
+		local info = StormInfo.TYPES[storm.kind] or StormInfo.TYPES.supercell
+		local zones = StormInfo.zones(position, storm)
 		local edge = StormInfo.edgeDistance(position, storm)
+
+		local toStorm = Vector3.new(storm.center.X - position.X, 0, storm.center.Z - position.Z)
 		local closing = 0
 		if toStorm.Magnitude > 1 then
 			closing = storm.direction:Dot(-toStorm.Unit)
 		end
+		local trend = if closing > 0.2 then "approaching" else "moving away"
 
-		local zones = StormInfo.zones(position, storm)
+		-- How many other storms are out there
+		local others = 0
+		for _, other in storm.list do
+			if other.intensity > 0.02 and other.id ~= storm.id then
+				others += 1
+			end
+		end
+		local more = if others > 0 then string.format("  (+%d more)", others) else ""
+
 		local status, color
-		if zones.hail > 0.3 then
-			status, color = "HAIL CORE", DANGER
-		elseif zones.updraft > 0.3 then
+		if not info.severe then
+			-- Showers: wet, but harmless
+			if zones.rain > 0.3 then
+				status, color = "HEAVY RAIN", RAIN
+			elseif edge <= 0 then
+				status, color = "RAIN SHOWERS", RAIN
+			else
+				status, color = "RAIN AHEAD", RAIN
+			end
+		elseif zones.updraft > 0.1 then
 			status, color = "UPDRAFT - VIOLENT WIND", DANGER
-		elseif zones.rain > 0.3 then
+		elseif zones.hail > 0.2 then
+			status, color = "HAIL CORE", DANGER
+		elseif zones.rain > 0.25 then
 			status, color = "HEAVY RAIN CORE", DANGER
-		elseif zones.gust > 0.3 then
+		elseif zones.gust > 0.25 then
 			status, color = "GUST FRONT", DANGER
 		elseif exposure > 0.25 then
 			status, color = "IN THE STORM", DANGER
@@ -124,11 +145,11 @@ function StormWarning.start()
 		barFill.BackgroundColor3 = color
 
 		if edge > 0 then
-			local trend = if closing > 0.2 then "approaching" else "moving away"
-			local typeName = (StormInfo.TYPES[storm.kind] or StormInfo.TYPES.supercell).name
-			detailLabel.Text = string.format("%s - %d studs %s - %s", typeName, math.floor(edge), compass(position, storm.center), trend)
+			detailLabel.Text = string.format("%s - %d studs %s - %s%s", info.name, math.floor(edge), compass(position, storm.center), trend, more)
+		elseif info.severe then
+			detailLabel.Text = "Drive out of the storm" .. more
 		else
-			detailLabel.Text = "Drive out of the storm"
+			detailLabel.Text = info.name .. " overhead" .. more
 		end
 
 		-- A tornado overrides every other alert
@@ -145,7 +166,6 @@ function StormWarning.start()
 				if distance < 150 then "GET AWAY NOW" else "stay clear"
 			)
 		end
-
 	end)
 end
 

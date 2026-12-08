@@ -71,24 +71,40 @@ WarningInfo.TYPES = {
 	},
 }
 
-local cache = { text = nil, list = {} }
+local cache = { text = nil, active = {}, ended = {} }
 
--- The alerts currently in effect (the server publishes them as text, and this decodes it once per change)
-function WarningInfo.get()
+local function decode()
 	local text = ReplicatedStorage:GetAttribute("Warnings") or ""
 	if text ~= cache.text then
 		cache.text = text
-		cache.list = {}
+		cache.active, cache.ended = {}, {}
 		if text ~= "" then
 			local ok, decoded = pcall(function()
 				return HttpService:JSONDecode(text)
 			end)
 			if ok and type(decoded) == "table" then
-				cache.list = decoded
+				for _, warning in decoded do
+					if warning.ended then
+						table.insert(cache.ended, warning)
+					else
+						table.insert(cache.active, warning)
+					end
+				end
 			end
 		end
 	end
-	return cache.list
+end
+
+-- The alerts currently in effect
+function WarningInfo.get()
+	decode()
+	return cache.active
+end
+
+-- Alerts that have just ended, which the map fades out (each has .ended and .how)
+function WarningInfo.fading()
+	decode()
+	return cache.ended
 end
 
 -- Seconds left before an alert runs out

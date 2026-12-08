@@ -14,7 +14,7 @@ local Sites = {}
 -- Takes a full set of instrument readings at a spot on the map
 local function measure(position: Vector3, player: Player)
 	local storm = StormInfo.get()
-	local exposure = StormInfo.intensityAt(position, storm)
+	local exposure = StormInfo.severeAt(position)
 	local level = player:GetAttribute("BarometerLevel") or 0
 	local wide = StormInfo.widen(storm, Upgrades.barometerRange(level))
 	local nearby = StormInfo.intensityAt(position, wide)

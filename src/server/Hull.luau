@@ -152,7 +152,7 @@ function Hull.attach(rover: Model, onDestroyed: (Player?) -> ())
 			rover:SetAttribute("MaxHull", maxHull)
 		end
 
-		local exposure = StormInfo.intensityAt(chassis.Position)
+		local exposure = StormInfo.severeAt(chassis.Position)
 		local stormDamage = MAX_STORM_DPS * math.clamp((exposure - STORM_THRESHOLD) / (1 - STORM_THRESHOLD), 0, 1)
 		local zones = StormInfo.zones(chassis.Position)
 		stormDamage += HAIL_DPS * math.clamp((zones.hail - 0.1) / 0.9, 0, 1)

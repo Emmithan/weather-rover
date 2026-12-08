@@ -150,8 +150,8 @@ function Tornado.start()
 			return
 		end
 
-		local storm = StormInfo.get()
-		local wall = StormInfo.wallCenter(storm)
+		local owner = StormInfo.find(tornado.stormId) or StormInfo.get()
+		local wall = StormInfo.wallCenter(owner)
 
 		-- Ground height under the funnel (checked 10 times a second)
 		rayTimer += dt

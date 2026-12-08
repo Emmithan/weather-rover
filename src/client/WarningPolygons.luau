@@ -9,10 +9,11 @@ local Minimap = require(script.Parent.Minimap)
 local WarningPolygons = {}
 
 local SLICES = 8 -- how many strips the shading is made of
-local REFRESH = 4 -- updates per second
+local REFRESH = 4 -- list updates per second
 local BLINK_SECONDS = 10 -- the outline blinks when an alert has this little time left
+local FADE_TIME = { cancelled = 9, expired = 2.5 } -- seconds an ended alert takes to fade out
+local GRAY = Color3.fromRGB(150, 156, 164)
 
--- Draws one alert on the map layer. The layer is as big as the whole map, so positions are fractions of it.
 local function draw(content: Frame, warning, info)
 	local size = WorldGen.SIZE
 	local half = size / 2
@@ -27,7 +28,6 @@ local function draw(content: Frame, warning, info)
 	container.ZIndex = 4
 	container.Parent = content
 
-	-- Work in the polygon's own frame: f along its path, r to its right
 	local fx, fz = warning.dx, warning.dz
 	local rx, rz = -fz, fx
 	local cx, cz = 0, 0
@@ -49,7 +49,7 @@ local function draw(content: Frame, warning, info)
 		fMax = math.max(fMax, f)
 	end
 
-	-- Shading: strips across the polygon, each as wide as the polygon is at that point
+	local strips = {}
 	local sliceLength = (fMax - fMin) / SLICES
 	local angle = math.deg(math.atan2(rz, rx))
 	for s = 1, SLICES do
@@ -80,10 +80,10 @@ local function draw(content: Frame, warning, info)
 			strip.BackgroundTransparency = info.fill
 			strip.BorderSizePixel = 0
 			strip.Parent = container
+			table.insert(strips, strip)
 		end
 	end
 
-	-- Outline: one thin rotated frame per side
 	local edges = {}
 	for i = 1, count do
 		local ax, az = points[i * 2 - 1], points[i * 2]
@@ -102,12 +102,11 @@ local function draw(content: Frame, warning, info)
 		table.insert(edges, line)
 	end
 
-	return { container = container, edges = edges }
+	return { container = container, strips = strips, edges = edges, info = info, endedAt = nil, how = nil }
 end
 
 function WarningPolygons.start()
 	task.spawn(function()
-		-- The minimap builds its map layer when it starts
 		while not Minimap.content do
 			task.wait(0.25)
 		end
@@ -117,33 +116,70 @@ function WarningPolygons.start()
 		local timer = 0
 
 		RunService.RenderStepped:Connect(function(dt)
+			local now = workspace:GetServerTimeNow()
+
 			timer += dt
-			if timer < 1 / REFRESH then
-				return
-			end
-			timer = 0
+			if timer >= 1 / REFRESH then
+				timer = 0
+				local seen = {}
 
-			local seen = {}
-			for _, warning in WarningInfo.get() do
-				local info = WarningInfo.TYPES[warning.kind]
-				if info then
-					seen[warning.id] = true
-					if not drawn[warning.id] then
-						drawn[warning.id] = draw(content, warning, info)
+				for _, warning in WarningInfo.get() do
+					local info = WarningInfo.TYPES[warning.kind]
+					if info then
+						seen[warning.id] = true
+						local entry = drawn[warning.id]
+						if not entry then
+							entry = draw(content, warning, info)
+							drawn[warning.id] = entry
+						end
+
+						-- The outline blinks as an alert runs out
+						local blinking = WarningInfo.remaining(warning) < BLINK_SECONDS and math.floor(os.clock() * 3) % 2 == 0
+						for _, line in entry.edges do
+							line.BackgroundTransparency = if blinking then 0.8 else 0
+						end
 					end
+				end
 
-					-- The outline blinks as an alert runs out
-					local blinking = WarningInfo.remaining(warning) < BLINK_SECONDS and math.floor(os.clock() * 3) % 2 == 0
-					for _, line in drawn[warning.id].edges do
-						line.BackgroundTransparency = if blinking then 0.8 else 0
+				-- Alerts that just ended keep their shape and fade out
+				for _, warning in WarningInfo.fading() do
+					local info = WarningInfo.TYPES[warning.kind]
+					if info then
+						seen[warning.id] = true
+						local entry = drawn[warning.id]
+						if not entry then
+							entry = draw(content, warning, info)
+							drawn[warning.id] = entry
+						end
+						entry.endedAt = warning.ended
+						entry.how = warning.how
+					end
+				end
+
+				-- Anything else was replaced by a newer alert, so it just goes
+				for id, entry in drawn do
+					if not seen[id] then
+						entry.container:Destroy()
+						drawn[id] = nil
 					end
 				end
 			end
 
-			for id, entry in drawn do
-				if not seen[id] then
-					entry.container:Destroy()
-					drawn[id] = nil
+			-- Fade the ended ones, every frame so it's smooth
+			for _, entry in drawn do
+				if entry.endedAt then
+					local length = FADE_TIME[entry.how] or FADE_TIME.cancelled
+					local t = math.clamp((now - entry.endedAt) / length, 0, 1)
+					local color = entry.info.color:Lerp(GRAY, math.min(t * 1.5, 0.7))
+
+					for _, strip in entry.strips do
+						strip.BackgroundColor3 = color
+						strip.BackgroundTransparency = entry.info.fill + (1 - entry.info.fill) * t
+					end
+					for _, line in entry.edges do
+						line.BackgroundColor3 = color
+						line.BackgroundTransparency = t
+					end
 				end
 			end
 		end)

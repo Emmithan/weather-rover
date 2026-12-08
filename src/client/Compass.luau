@@ -175,7 +175,7 @@ function Compass.start()
 
 		-- Storm
 		local storm = StormInfo.get()
-		local active = storm.phase ~= "calm" and storm.intensity > 0.01
+		local active = storm.phase ~= "calm" and storm.intensity > 0.01 and StormInfo.TYPES[storm.kind].severe
 		stormMarker.Visible = active
 		if active then
 			place(stormMarker, MapData.bearing(position, storm.center), heading)

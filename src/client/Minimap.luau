@@ -426,12 +426,6 @@ function Minimap.start()
 
 		-- The radar covers what the map is showing, so it gets sharper as you zoom in
 		local reach = VIEW_CELLS * cell / 2 * 1.1
-		local footprint = storm.radius * math.max(storm.stretch, 1) * 1.2
-		local gap = Vector2.new(storm.center.X - position.X, storm.center.Z - position.Z).Magnitude
-		if gap > footprint + reach * 1.5 then
-			hideRadar()
-			return
-		end
 
 		radarShown = true
 		local cellSize = reach * 2 / RADAR_CELLS / size * 1.08 -- a little overlap hides gaps
