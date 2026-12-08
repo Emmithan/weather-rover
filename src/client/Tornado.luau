@@ -138,6 +138,9 @@ function Tornado.start()
 		currentStrength = tornado.strength
 
 		local visible = tornado.strength > 0.01
+		-- A funnel cloud can hang from the wall cloud before a tornado touches down, or without ever doing so
+		local aloft = tornado.strength <= 0.01 and tornado.rotation > 0.4
+		local visible = tornado.strength > 0.01 or aloft
 		if visible ~= shown then
 			shown = visible
 			folder.Parent = if visible then workspace else nil
@@ -187,8 +190,11 @@ function Tornado.start()
 
 		-- The funnel descends from the cloud while forming, and thins and lifts as it ropes out
 		local reach, thick = 1, 1
-		if tornado.phase == "forming" then
-			reach = tornado.strength
+		local aloftReach = math.clamp((tornado.rotation - 0.4) * 0.9, 0, 0.35)
+		if aloft then
+			reach, thick = aloftReach, 0.55
+		elseif tornado.phase == "forming" then
+			reach = math.max(tornado.strength, aloftReach)
 		elseif tornado.phase == "roping" then
 			reach = math.clamp(tornado.strength * 1.7, 0, 1)
 			thick = 0.3 + 0.7 * tornado.strength

@@ -483,6 +483,7 @@ function StormInfo.tornado()
 			ReplicatedStorage:GetAttribute("TornadoZ") or 0
 		),
 		strength = ReplicatedStorage:GetAttribute("TornadoStrength") or 0,
+		rotation = ReplicatedStorage:GetAttribute("TornadoRotation") or 0,
 	}
 end
 
@@ -523,27 +524,30 @@ function StormInfo.reflectivity(position: Vector3, storm): number
 
 	-- Tornado signature
 	local tornado = StormInfo.tornado()
-	if tornado.strength > 0.05 then
+	local hook = math.max(tornado.strength, tornado.rotation)
+	if hook > 0.05 then
 		local rel = Vector3.new(position.X - tornado.position.X, 0, position.Z - tornado.position.Z) / TORNADO_UNIT
 		local pr, pf = rel:Dot(right), rel:Dot(forward)
 
-		-- Hook echo: an arc of rain curling from the tornado around behind it
-		local hookRadius = 0.10
+		-- Hook echo: an arc of rain curling around the rotation. It shows up before a tornado forms, and false alarms only get a weak one.
+		local hookRadius = 0.22
 		local dr, df = pr + hookRadius, pf
 		local ring = math.sqrt(dr * dr + df * df)
 		local angle = math.atan2(df, dr)
 		if angle <= 0 then
-			local band = smooth(1 - math.abs(ring - hookRadius) / 0.05)
+			local band = smooth(1 - math.abs(ring - hookRadius) / 0.08)
 			if band > 0.02 then
 				local along = -angle / math.pi
-				dbz = math.max(dbz, (36 + 20 * (1 - 0.4 * along)) * band * tornado.strength)
+				dbz = math.max(dbz, (36 + 20 * (1 - 0.4 * along)) * band * hook)
 			end
 		end
 
-		-- Debris signature: a small, extremely strong echo where the funnel is chewing up the ground
-		local debris = rel.Magnitude
-		if debris < 0.09 then
-			dbz = math.max(dbz, 40 + 36 * smooth(1 - debris / 0.09) * tornado.strength)
+		-- Debris signature: only a real tornado on the ground lofts enough debris to show up
+		if tornado.strength > 0.05 then
+			local debris = rel.Magnitude
+			if debris < 0.09 then
+				dbz = math.max(dbz, 40 + 36 * smooth(1 - debris / 0.09) * tornado.strength)
+			end
 		end
 	end
 

@@ -10,14 +10,16 @@ local Storm = {}
 -- Fires with the ground position of every lightning strike (other server scripts can listen)
 Storm.Struck = Instance.new("BindableEvent")
 
--- Other scripts read this: seconds until a planned tornado touches down (nil when none is planned)
-Storm.info = { dropIn = nil }
+-- The warning system reads this: seconds until a planned tornado touches down, how long the
+-- active phase has run, and how the forecast will treat the current storm
+Storm.info = { dropIn = nil, activeTime = 0, scenario = nil }
 
 local TYPES = StormInfo.TYPES
 
 -- Testing helpers
 local FORCE_TYPE = nil -- set to "supercell", "squall", "multicell" or "pulse" to always get that kind
 local TORNADO_CHANCE_SCALE = 1 -- multiplies every type's tornado chance (set to 10 to guarantee tornadoes while testing)
+local FORCE_SCENARIO = nil -- "falseAlarm", "missed", "normal", "short", "late" or "none": forces how the warnings treat every storm
 
 -- Timing
 local FIRST_STORM_DELAY = 60 -- calm time before the first storm
@@ -47,6 +49,22 @@ local TORNADO_SWIRL = 90 -- sideways acceleration that spins a rover around it
 local TORNADO_LIFT = 420 -- upward acceleration in the core (must beat gravity, 196, or nothing lifts)
 local TORNADO_LIFT_RADIUS = 65 -- how close you have to be to be lifted
 local TORNADO_KILL_PLAYERS = 48 -- anyone this close to a tornado at full strength dies, in a rover or not
+local ROTATION_LEAD = 35 -- the radar shows rotation building this many seconds before a real tornado touches down
+
+-- How reliable the forecast is. Every number is a chance from 0 to 1.
+-- falseAlarm: chance that a storm WITHOUT a tornado still builds rotation and triggers a Tornado Warning
+-- missed: chance that the storm catches the forecast off guard (no Watch, and a late or missing Severe Warning)
+local FORECAST = {
+	supercell = { falseAlarm = 0.55, missed = 0.06 },
+	squall = { falseAlarm = 0.30, missed = 0.10 },
+	multicell = { falseAlarm = 0.15, missed = 0.10 },
+	pulse = { falseAlarm = 0, missed = 0.45 },
+}
+
+-- When a tornado is on the way, how the warning for it behaves (relative weights)
+local TORNADO_WARNING_WEIGHTS = { normal = 50, short = 22, late = 18, none = 10 }
+local NORMAL_LEAD = 45 -- seconds of warning before touchdown
+local TORNADO_CLASSES = { normal = true, short = true, late = true, none = true }
 
 -- Starts the storm cycle. Call once after the world is built.
 function Storm.start()
@@ -75,9 +93,11 @@ function Storm.start()
 
 	-- Tornado state
 	local plan = nil -- when this storm's tornado will drop, if it has one
+	local scenario = nil -- how the forecast will treat this storm
 	local activeTime = 0
 	local tornadoPhase = "none"
 	local tornadoStrength = 0
+	local tornadoRotation = 0
 	local tornadoPosition = Vector3.zero
 
 	-- The storm as a table the shared functions understand
@@ -125,6 +145,64 @@ function Storm.start()
 		return "supercell"
 	end
 
+	-- How the warning for a real tornado will behave
+	local function pickTornadoWarning(): string
+		local total = 0
+		for _, weight in TORNADO_WARNING_WEIGHTS do
+			total += weight
+		end
+
+		local roll = rng:NextNumber() * total
+		for name, weight in TORNADO_WARNING_WEIGHTS do
+			roll -= weight
+			if roll <= 0 then
+				return name
+			end
+		end
+		return "normal"
+	end
+
+	-- Decides how reliable the forecast will be for this storm
+	local function rollScenario(name: string, tornadic: boolean)
+		local odds = FORECAST[name] or { falseAlarm = 0, missed = 0 }
+		local result = { warned = true, svrDelay = 0, tornado = "normal", lead = NORMAL_LEAD, lateBy = 10, falseAlarm = nil }
+
+		-- Missed storm: no Watch, and the Severe Warning comes late or not at all
+		local missed = if FORCE_SCENARIO ~= nil then FORCE_SCENARIO == "missed" else rng:NextNumber() < odds.missed
+		if missed then
+			result.warned = false
+			result.svrDelay = if rng:NextNumber() < 0.5 then math.huge else rng:NextNumber(40, 80)
+		end
+
+		if tornadic then
+			if not result.warned then
+				result.tornado = if rng:NextNumber() < 0.5 then "late" else "none"
+			elseif TORNADO_CLASSES[FORCE_SCENARIO or ""] then
+				result.tornado = FORCE_SCENARIO
+			else
+				result.tornado = pickTornadoWarning()
+			end
+			result.lead = if result.tornado == "short" then rng:NextNumber(8, 18) else NORMAL_LEAD
+			result.lateBy = rng:NextNumber(8, 16)
+		else
+			-- No tornado: sometimes the radar sees rotation that never turns into one
+			local falseAlarm = if FORCE_SCENARIO ~= nil then FORCE_SCENARIO == "falseAlarm" else rng:NextNumber() < odds.falseAlarm
+			if falseAlarm then
+				local alarm = {
+					start = rng:NextNumber(8, 35), -- seconds into the storm's active phase
+					ramp = rng:NextNumber(18, 25),
+					hold = rng:NextNumber(15, 30),
+					fade = rng:NextNumber(12, 18),
+					peak = rng:NextNumber(0.5, 0.8), -- how strong the rotation gets (a real tornado reaches 1)
+				}
+				alarm.warnAt = alarm.start + rng:NextNumber(6, 12)
+				result.falseAlarm = alarm
+			end
+		end
+
+		return result
+	end
+
 	-- Rolls a new storm and aims it at a random player, so storms happen where the action is
 	local function startNewStorm()
 		kind = pickKind()
@@ -134,7 +212,7 @@ function Storm.start()
 		seed = rng:NextInteger(1, 1000000)
 		nextStrike = 0
 
-		print(string.format("[Storm] %s: radius %d, length %d", info.name, radius, radius * stretch * 2))
+		print(string.format("[Storm] %s: radius %d, length %d", info.name, math.floor(radius), math.floor(radius * stretch * 2)))
 
 		local target = Vector3.zero
 		local players = Players:GetPlayers()
@@ -152,16 +230,32 @@ function Storm.start()
 		local aim = target + Vector3.new(rng:NextNumber(-150, 150), 0, rng:NextNumber(-150, 150))
 		direction = (aim - position).Unit
 
-		-- Decide now whether this storm will produce a tornado, so the warning can go out early
+		-- Decide now what this storm will do, so the warnings can behave to match
 		activeTime = 0
-		local chance = math.min(info.tornado * TORNADO_CHANCE_SCALE, 1)
-		if rng:NextNumber() < chance then
+		local tornadic = rng:NextNumber() < math.min(info.tornado * TORNADO_CHANCE_SCALE, 1)
+		if FORCE_SCENARIO == "falseAlarm" then
+			tornadic = false
+		elseif TORNADO_CLASSES[FORCE_SCENARIO or ""] then
+			tornadic = true
+		end
+
+		if tornadic then
 			plan = { drop = rng:NextNumber(8, 20), mature = rng:NextNumber(22, 32) }
-			print("[Storm] this " .. info.name .. " will produce a tornado")
 		else
 			plan = nil
 		end
 
+		scenario = rollScenario(kind, tornadic)
+		Storm.info.scenario = scenario
+
+		local notes = { if scenario.warned then "warned on time" else "MISSED (no watch, severe warning late or absent)" }
+		if tornadic then
+			table.insert(notes, "tornado, warning: " .. scenario.tornado)
+		end
+		if scenario.falseAlarm then
+			table.insert(notes, "FALSE ALARM planned")
+		end
+		print("[Storm] forecast: " .. table.concat(notes, "; "))
 	end
 
 	local function publish()
@@ -180,6 +274,7 @@ function Storm.start()
 		ReplicatedStorage:SetAttribute("TornadoX", tornadoPosition.X)
 		ReplicatedStorage:SetAttribute("TornadoZ", tornadoPosition.Z)
 		ReplicatedStorage:SetAttribute("TornadoStrength", tornadoStrength)
+		ReplicatedStorage:SetAttribute("TornadoRotation", tornadoRotation)
 	end
 
 	RunService.Heartbeat:Connect(function(dt)
@@ -201,7 +296,7 @@ function Storm.start()
 				if progress >= 1 then
 					setPhase("active", info.timing[2])
 				end
-			elseif phase == "fading" or phase == "calm" then
+			elseif phase == "active" then
 				intensity = 1
 				if progress >= 1 then
 					setPhase("fading", info.timing[3])
@@ -215,35 +310,29 @@ function Storm.start()
 			end
 		end
 
+		if phase == "active" then
+			activeTime = activeTime + dt
+		end
+		Storm.info.activeTime = if phase == "active" then activeTime else 0
 
 		-- Tornado: drops from the wall cloud partway through some storms
 		if phase == "active" and plan then
-			activeTime = activeTime + dt
 			local t = activeTime - plan.drop
-
 			if t < 0 then
 				tornadoPhase, tornadoStrength = "none", 0
-
 			elseif t < TORNADO_FORM then
 				tornadoPhase, tornadoStrength = "forming", t / TORNADO_FORM
-
 			elseif t < TORNADO_FORM + plan.mature then
 				tornadoPhase, tornadoStrength = "mature", 1
-
 			elseif t < TORNADO_FORM + plan.mature + TORNADO_ROPE then
 				tornadoPhase = "roping"
 				tornadoStrength = 1 - (t - TORNADO_FORM - plan.mature) / TORNADO_ROPE
-
 			else
 				tornadoPhase, tornadoStrength, plan = "none", 0, nil
 			end
-
-		elseif phase ~= "forming" then
-			-- Preserve the tornado plan while the storm is forming.
-			-- Clear it once the storm leaves its active phase.
+		elseif phase == "fading" or phase == "calm" then
 			tornadoPhase, tornadoStrength, plan = "none", 0, nil
 		end
-
 
 		-- Seconds until the funnel touches down (the warning system reads this)
 		if plan and (phase == "forming" or phase == "active") then
@@ -254,7 +343,36 @@ function Storm.start()
 			Storm.info.dropIn = nil
 		end
 
-		if tornadoStrength > 0 then
+		-- Radar-indicated rotation: it builds before a real tornado touches down, and a false alarm builds and dies away
+		local rotation = tornadoStrength
+		if tornadoPhase == "forming" or tornadoPhase == "mature" then
+			rotation = 1
+		end
+
+		local dropIn = Storm.info.dropIn
+		if dropIn and dropIn > 0 and dropIn < ROTATION_LEAD then
+			rotation = math.max(rotation, 1 - dropIn / ROTATION_LEAD)
+		end
+
+		local alarm = scenario and scenario.falseAlarm
+		if alarm and phase == "active" then
+			local t = activeTime - alarm.start
+			local envelope = 0
+			if t > 0 then
+				if t < alarm.ramp then
+					envelope = t / alarm.ramp
+				elseif t < alarm.ramp + alarm.hold then
+					envelope = 1
+				elseif t < alarm.ramp + alarm.hold + alarm.fade then
+					envelope = 1 - (t - alarm.ramp - alarm.hold) / alarm.fade
+				end
+			end
+			rotation = math.max(rotation, envelope * alarm.peak)
+		end
+		tornadoRotation = rotation
+
+		-- The rotation (and the tornado, if there is one) sits under the wall cloud and wanders a little
+		if tornadoStrength > 0 or rotation > 0.02 then
 			local wall = StormInfo.wallCenter(snapshot())
 			local time = os.clock()
 			local wander = Vector3.new(math.noise(time * 0.12, 1.7), 0, math.noise(time * 0.12, 8.3)) * TORNADO_WANDER * 2
@@ -367,7 +485,7 @@ function Storm.affect(rover: Model)
 	wind.Force = Vector3.zero
 	wind.Parent = chassis
 
-		-- The wheels hang off the body on suspension, so lifting a rover means lifting all of it
+	-- The wheels hang off the body on suspension, so lifting a rover means lifting all of it
 	local function totalMass(): number
 		local seen, mass = {}, 0
 		for _, part in rover:GetDescendants() do
@@ -392,6 +510,7 @@ function Storm.affect(rover: Model)
 			massTimer = 0
 			fullMass = totalMass()
 		end
+
 		local storm = StormInfo.get()
 		local info = TYPES[storm.kind] or TYPES.supercell
 		local exposure = StormInfo.intensityAt(chassis.Position, storm)

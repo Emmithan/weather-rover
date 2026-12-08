@@ -10,13 +10,15 @@ local Warnings = {}
 local TICK = 1 -- seconds between checks
 
 -- When alerts go out
-local TORNADO_LEAD = 45 -- a Tornado Warning goes out this many seconds before touchdown
-local TORNADO_RENEW = 25 -- ...and is renewed when this little time is left
+local TORNADO_RENEW = 25 -- a Tornado Warning is renewed when this little time is left
 local SPS_AT = 0.35 -- storm strength for a Special Weather Statement
 local SVR_AT = 0.7 -- storm strength for a Severe Thunderstorm Warning
 local FLOOD_WETNESS = 0.55 -- ground wetness (0 to 1) before a Flash Flood Warning is considered
 local RENEW_BEFORE = 20 -- other warnings are renewed when this little time is left
-local CANCEL_AFTER = 12 -- seconds with no tornado before its warning is cancelled
+local CANCEL_AFTER = 12 -- seconds with nothing to warn about before a Tornado Warning is cancelled
+
+-- Used if a storm somehow has no forecast outcome yet
+local DEFAULT_SCENARIO = { warned = true, svrDelay = 0, tornado = "normal", lead = 45, lateBy = 10 }
 
 local rng = Random.new()
 
@@ -26,6 +28,8 @@ local dirty = true
 local lastSeed = nil
 local flags = {}
 local tornadoGone = 0
+local onGroundTime = 0
+local svrWait = 0
 
 local function round(value: number): number
 	return math.floor(value * 10 + 0.5) / 10
@@ -89,8 +93,8 @@ local function remove(kind: string)
 	end
 end
 
--- Puts out an alert. A new one of the same kind replaces the old.
-local function issue(kind: string, storm, points: { number })
+-- Puts out an alert. A new one of the same kind replaces the old. tag is "radar" or "confirmed" for tornado warnings.
+local function issue(kind: string, storm, points: { number }, tag: string?)
 	remove(kind)
 
 	local info = WarningInfo.TYPES[kind]
@@ -105,11 +109,12 @@ local function issue(kind: string, storm, points: { number })
 		points = points,
 		dx = math.floor(fx * 1000 + 0.5) / 1000,
 		dz = math.floor(fz * 1000 + 0.5) / 1000,
+		tag = tag,
 	})
 	nextId += 1
 	dirty = true
 
-	print("[Warnings] " .. info.name .. " issued")
+	print("[Warnings] " .. info.name .. (if tag then " (" .. tag .. ")" else "") .. " issued")
 end
 
 local function publish()
@@ -129,12 +134,15 @@ local function tick()
 
 	local storm = StormInfo.get()
 	local info = StormInfo.TYPES[storm.kind]
+	local scenario = Storm.info.scenario or DEFAULT_SCENARIO
 
 	-- A new storm starts with a clean slate
 	if storm.seed ~= lastSeed then
 		lastSeed = storm.seed
 		flags = {}
 		tornadoGone = 0
+		onGroundTime = 0
+		svrWait = 0
 	end
 
 	-- When the sky is calm again, everything is cancelled
@@ -153,26 +161,35 @@ local function tick()
 	local R, S = storm.radius, storm.stretch
 	local L = R * S
 
-	-- Watch: a huge box over the storm's whole path, issued as soon as it starts to form
+	-- Watch: a huge box over the storm's whole path. A storm that catches the forecast off guard doesn't get one.
 	if storm.phase == "forming" and not flags.watch then
 		flags.watch = true
-		local kind = if info.tornado >= 0.3 then "tornadoWatch" else "svrWatch"
-		local duration = WarningInfo.TYPES[kind].duration
-		local wide = L * 1.4 + 150
-		issue(kind, storm, polygon(storm, -wide, wide, -wide * 1.15, wide * 1.15, -R * 1.3, speed * duration * 0.8 + R))
+		if scenario.warned then
+			local kind = if info.tornado >= 0.3 then "tornadoWatch" else "svrWatch"
+			local duration = WarningInfo.TYPES[kind].duration
+			local wide = L * 1.4 + 150
+			issue(kind, storm, polygon(storm, -wide, wide, -wide * 1.15, wide * 1.15, -R * 1.3, speed * duration * 0.8 + R))
+		end
 	end
 
 	-- Special Weather Statement: the storm is strengthening, but isn't severe yet
 	if storm.phase == "forming" and storm.intensity >= SPS_AT and not flags.sps and not flags.svr then
 		flags.sps = true
-		local duration = WarningInfo.TYPES.sps.duration
-		issue("sps", storm, polygon(storm, -L * 1.15, L * 1.15, -L * 1.25, L * 1.25, -R * 1.15, speed * duration + R * 1.15))
+		if scenario.warned then
+			local duration = WarningInfo.TYPES.sps.duration
+			issue("sps", storm, polygon(storm, -L * 1.15, L * 1.15, -L * 1.25, L * 1.25, -R * 1.15, speed * duration + R * 1.15))
+		end
 	end
 
-	-- Severe Thunderstorm Warning: out while the storm is strong, and renewed as long as it stays so
+	-- Severe Thunderstorm Warning: out while the storm is strong, and renewed as long as it stays so.
+	-- On a missed storm it comes late (svrDelay seconds after the storm turns severe) or never.
+	if storm.intensity >= SVR_AT then
+		svrWait += TICK
+	end
 	local svr = find("svr")
 	local wantSvr = storm.intensity >= SVR_AT or (svr ~= nil and storm.intensity >= 0.3)
-	if wantSvr and (not svr or WarningInfo.remaining(svr) < RENEW_BEFORE) then
+	local ready = svr ~= nil or svrWait >= scenario.svrDelay
+	if wantSvr and ready and (not svr or WarningInfo.remaining(svr) < RENEW_BEFORE) then
 		flags.svr = true
 		remove("sps")
 		local duration = WarningInfo.TYPES.svr.duration
@@ -197,15 +214,47 @@ local function tick()
 		end
 	end
 
-	-- Tornado Warning: goes out ahead of touchdown, and follows the tornado while it's on the ground
+	-- Tornado Warning. Whether and when it goes out depends on how the forecast treats this storm:
+	--   a real tornado is warned ahead of time ("normal", "short"), only after touchdown ("late"), or never ("none")
+	--   a false alarm gets a warning for rotation that never becomes a tornado
 	local tornado = StormInfo.tornado()
-	local dropIn = Storm.info.dropIn
-	local pending = dropIn ~= nil and dropIn <= TORNADO_LEAD
 	local onGround = tornado.strength > 0.05
+	onGroundTime = if onGround then onGroundTime + TICK else 0
 
-	if pending or onGround then
+	local mode = scenario.tornado
+	local dropIn = Storm.info.dropIn
+	local alarm = scenario.falseAlarm
+
+	local want, tag = false, "radar"
+	if onGround then
+		tag = "confirmed"
+		if mode == "late" then
+			want = onGroundTime >= scenario.lateBy
+		else
+			want = mode ~= "none"
+		end
+	elseif dropIn ~= nil and (mode == "normal" or mode == "short") and dropIn <= scenario.lead then
+		want = true
+	elseif
+		alarm ~= nil
+		and scenario.warned
+		and storm.phase == "active"
+		and Storm.info.activeTime >= alarm.warnAt
+		and tornado.rotation > 0.05
+	then
+		want = true
+	end
+
+	if want then
 		tornadoGone = 0
 		local existing = find("tornado")
+
+		-- Touchdown confirms a warning that was issued on radar rotation
+		if existing and tag == "confirmed" and existing.tag ~= "confirmed" then
+			existing.tag = "confirmed"
+			dirty = true
+		end
+
 		local outside = existing ~= nil
 			and onGround
 			and not WarningInfo.contains(existing, tornado.position.X, tornado.position.Z)
@@ -219,12 +268,13 @@ local function tick()
 				r0, f0 = wall.r, wall.f
 			end
 			local duration = WarningInfo.TYPES.tornado.duration
-			issue("tornado", storm, polygon(storm, r0 - 130, r0 + 130, r0 - 240, r0 + 240, f0 - 140, f0 + speed * duration))
+			issue("tornado", storm, polygon(storm, r0 - 130, r0 + 130, r0 - 240, r0 + 240, f0 - 140, f0 + speed * duration), tag)
 		end
 	else
 		tornadoGone += TICK
 		if tornadoGone >= CANCEL_AFTER and find("tornado") then
 			remove("tornado")
+			print("[Warnings] Tornado Warning cancelled")
 		end
 	end
 end

@@ -15,6 +15,8 @@ local ALERT_SOUND_ID = "rbxassetid://9314830317"
 local MAX_ROWS = 6
 local REFRESH = 4 -- list updates per second
 local ROW_HEIGHT = 22
+local TAG_TEXT = { radar = "RADAR INDICATED", confirmed = "TORNADO CONFIRMED" }
+local TAG_SHORT = { radar = "RADAR", confirmed = "CONFIRMED" }
 
 local CYAN = Color3.fromRGB(0, 220, 255)
 local DARK = Color3.fromRGB(15, 20, 28)
@@ -71,7 +73,7 @@ function WarningHUD.start()
 	local list = new("Frame", {
 		AnchorPoint = Vector2.new(1, 1),
 		Position = UDim2.new(1, -16, 1, -452),
-		Size = UDim2.fromOffset(250, 30),
+		Size = UDim2.fromOffset(310, 30),
 		BackgroundColor3 = DARK,
 		BackgroundTransparency = 0.2,
 		BorderSizePixel = 0,
@@ -145,7 +147,7 @@ function WarningHUD.start()
 		-- The list
 		local shown = math.min(#alerts, MAX_ROWS)
 		list.Visible = shown > 0
-		list.Size = UDim2.fromOffset(250, 32 + shown * ROW_HEIGHT)
+		list.Size = UDim2.fromOffset(310, 32 + shown * ROW_HEIGHT)
 		for index, row in rows do
 			local alert = alerts[index]
 			local visible = alert ~= nil and index <= shown
@@ -154,7 +156,8 @@ function WarningHUD.start()
 			row.time.Visible = visible
 			if visible then
 				row.swatch.BackgroundColor3 = alert.info.color
-				row.name.Text = alert.info.name
+				local tag = alert.warning.tag
+				row.name.Text = if tag then alert.info.name .. " (" .. TAG_SHORT[tag] .. ")" else alert.info.name
 				row.time.Text = formatTime(WarningInfo.remaining(alert.warning))
 			end
 		end
@@ -185,10 +188,12 @@ function WarningHUD.start()
 			title.Text = covering.info.name
 			title.TextColor3 = covering.info.text
 			subtitle.TextColor3 = covering.info.text
-			subtitle.Text = string.format(
-				"In effect for your location - %s left%s",
-				formatTime(WarningInfo.remaining(covering.warning)),
-				if count > 1 then string.format("  (+%d more)", count - 1) else ""
+			local tag = covering.warning.tag
+			local remaining = formatTime(WarningInfo.remaining(covering.warning))
+			local extra = if count > 1 then string.format("  (+%d more)", count - 1) else ""
+			subtitle.Text = if tag
+				then string.format("%s - %s left%s", TAG_TEXT[tag], remaining, extra)
+				else string.format("In effect for your location - %s left%s", remaining, extra
 			)
 		else
 			bannerInfo = nil
