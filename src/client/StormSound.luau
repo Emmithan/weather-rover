@@ -20,7 +20,6 @@ local LAYERS = {
 	hail = { id = "rbxassetid://362397322", volume = 0.7 },
 	rumble = { id = "rbxassetid://6345452980", volume = 0.6 },
 	tornado = { id = "rbxassetid://9139693106", volume = 1.0 },
-	siren = { id = "rbxassetid://6343787402", volume = 0.5 },
 }
 
 -- One-shot sounds for when the rover is hit. Add as many as you like.
@@ -29,7 +28,6 @@ local IMPACT_SOUNDS = {
 }
 
 local TORNADO_HEARING = 300 -- studs: how far away you can hear the tornado roar
-local SIREN_HEARING = 600 -- studs: the siren carries much further
 local IMPACT_THRESHOLD = 4 -- hull lost in one moment before an impact sound plays
 
 function StormSound.start()
@@ -153,23 +151,17 @@ function StormSound.start()
 		-- A low rumble that builds as the storm approaches, well before the rain starts
 		drive("rumble", math.clamp(approaching * 1.2, 0, 1), dt, 1)
 
-		-- Tornado: a roar that grows and drops in pitch as you get close, and a siren that carries further
+		-- Tornado: a roar that grows and drops in pitch as you get close
 		local tornado = StormInfo.tornado()
-		local roar, siren = 0, 0
+		local roar = 0
 		local roarSpeed = 1
 		if tornado.strength > 0.05 then
 			local distance = Vector2.new(position.X - tornado.position.X, position.Z - tornado.position.Z).Magnitude
 			local near = math.clamp(1 - distance / TORNADO_HEARING, 0, 1) ^ 1.3
 			roar = near * tornado.strength
 			roarSpeed = 0.9 - 0.2 * near
-
-			if tornado.phase ~= "roping" then
-				local carry = math.clamp(1 - distance / SIREN_HEARING, 0, 1)
-				siren = 0.25 + 0.75 * carry
-			end
 		end
 		drive("tornado", roar, dt, 1.5, roarSpeed)
-		drive("siren", siren, dt, 1)
 
 		-- A thump whenever the rover takes a hard hit (debris, lightning, the explosion)
 		local rover = drivenRover()

@@ -17,9 +17,9 @@ Storm.info = { dropIn = nil, activeTime = 0, scenario = nil }
 local TYPES = StormInfo.TYPES
 
 -- Testing helpers
-local FORCE_TYPE = nil -- set to "supercell", "squall", "multicell" or "pulse" to always get that kind
-local TORNADO_CHANCE_SCALE = 1 -- multiplies every type's tornado chance (set to 10 to guarantee tornadoes while testing)
-local FORCE_SCENARIO = nil -- "falseAlarm", "missed", "normal", "short", "late" or "none": forces how the warnings treat every storm
+local FORCE_TYPE = "supercell" -- set to "supercell", "squall", "multicell" or "pulse" to always get that kind
+local TORNADO_CHANCE_SCALE = 10 -- multiplies every type's tornado chance (set to 10 to guarantee tornadoes while testing)
+local FORCE_SCENARIO = "normal" -- "falseAlarm", "missed", "normal", "short", "late" or "none": forces how the warnings treat every storm
 
 -- Timing
 local FIRST_STORM_DELAY = 60 -- calm time before the first storm

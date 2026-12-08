@@ -1,4 +1,5 @@
 local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local StormInfo = require(ReplicatedStorage.Shared.StormInfo)
@@ -20,6 +21,18 @@ local CANCEL_AFTER = 12 -- seconds with nothing to warn about before a Tornado W
 -- Used if a storm somehow has no forecast outcome yet
 local DEFAULT_SCENARIO = { warned = true, svrDelay = 0, tornado = "normal", lead = 45, lateBy = 10 }
 
+-- Why an alert ended, in plain words (these show up in the notices players see)
+local WHY = {
+	falseAlarm = "Rotation has weakened and no tornado was confirmed.",
+	lifted = "The tornado has lifted and the threat has passed.",
+	svr = "The storm has weakened below severe limits.",
+	ffw = "Heavy rain has eased.",
+	weakening = "The storm is weakening.",
+	dissipated = "The storm has dissipated.",
+	expired = "This alert has run its course.",
+	confirmed = "A tornado is on the ground.",
+}
+
 local rng = Random.new()
 
 local active = {}
@@ -30,6 +43,7 @@ local flags = {}
 local tornadoGone = 0
 local onGroundTime = 0
 local svrWait = 0
+local noticeEvent: RemoteEvent? = nil
 
 local function round(value: number): number
 	return math.floor(value * 10 + 0.5) / 10
@@ -84,6 +98,7 @@ local function find(kind: string)
 	return nil
 end
 
+-- Takes an alert off the list without telling anyone (used when one alert replaces another)
 local function remove(kind: string)
 	for i = #active, 1, -1 do
 		if active[i].kind == kind then
@@ -93,7 +108,41 @@ local function remove(kind: string)
 	end
 end
 
--- Puts out an alert. A new one of the same kind replaces the old. tag is "radar" or "confirmed" for tornado warnings.
+-- Tells every player an alert has ended (or changed), and whether it covered where they are
+local function notify(warning, action: string, text: string)
+	local info = WarningInfo.TYPES[warning.kind]
+	print(string.format("[Warnings] %s %s: %s", info.name, action, text))
+
+	if not noticeEvent then
+		return
+	end
+	for _, player in Players:GetPlayers() do
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		local covered = root ~= nil and WarningInfo.contains(warning, root.Position.X, root.Position.Z)
+		noticeEvent:FireClient(player, {
+			kind = warning.kind,
+			action = action,
+			text = text,
+			covered = covered,
+			tag = warning.tag,
+		})
+	end
+end
+
+-- Ends an alert early and announces it
+local function finish(kind: string, action: string, text: string)
+	for i = #active, 1, -1 do
+		local warning = active[i]
+		if warning.kind == kind then
+			table.remove(active, i)
+			dirty = true
+			notify(warning, action, text)
+		end
+	end
+end
+
+-- Puts out an alert. A new one of the same kind replaces the old, quietly.
+-- tag is "radar" or "confirmed" for tornado warnings.
 local function issue(kind: string, storm, points: { number }, tag: string?)
 	remove(kind)
 
@@ -126,9 +175,11 @@ local function tick()
 
 	-- Alerts that have run out
 	for i = #active, 1, -1 do
-		if active[i].expires <= now then
+		local warning = active[i]
+		if warning.expires <= now then
 			table.remove(active, i)
 			dirty = true
+			notify(warning, "expired", WHY.expired)
 		end
 	end
 
@@ -145,8 +196,11 @@ local function tick()
 		svrWait = 0
 	end
 
-	-- When the sky is calm again, everything is cancelled
+	-- When the sky is calm again, everything still open is cancelled
 	if storm.phase == "calm" then
+		for _, warning in active do
+			notify(warning, "cancelled", WHY.dissipated)
+		end
 		if #active > 0 then
 			table.clear(active)
 			dirty = true
@@ -155,6 +209,13 @@ local function tick()
 	end
 	if not info or storm.intensity <= 0.03 then
 		return
+	end
+
+	-- Watches and statements are cancelled once the storm starts to fade
+	if storm.phase == "fading" then
+		for _, kind in { "tornadoWatch", "svrWatch", "sps" } do
+			finish(kind, "cancelled", WHY.weakening)
+		end
 	end
 
 	local speed = info.speed
@@ -183,11 +244,16 @@ local function tick()
 
 	-- Severe Thunderstorm Warning: out while the storm is strong, and renewed as long as it stays so.
 	-- On a missed storm it comes late (svrDelay seconds after the storm turns severe) or never.
+	-- It's cancelled early once the storm weakens.
 	if storm.intensity >= SVR_AT then
 		svrWait += TICK
 	end
 	local svr = find("svr")
 	local wantSvr = storm.intensity >= SVR_AT or (svr ~= nil and storm.intensity >= 0.3)
+	if svr and not wantSvr then
+		finish("svr", "cancelled", WHY.svr)
+		svr = nil
+	end
 	local ready = svr ~= nil or svrWait >= scenario.svrDelay
 	if wantSvr and ready and (not svr or WarningInfo.remaining(svr) < RENEW_BEFORE) then
 		flags.svr = true
@@ -196,10 +262,15 @@ local function tick()
 		issue("svr", storm, polygon(storm, -L * 1.05, L * 1.05, -L * 1.2, L * 1.2, -R * 1.05, speed * duration * 0.9 + R * 1.05))
 	end
 
-	-- Flash Flood Warning: heavy rain falling on ground that's already soaked
+	-- Flash Flood Warning: heavy rain falling on ground that's already soaked. It's cancelled when the rain eases.
 	local wetness = ReplicatedStorage:GetAttribute("GroundWetness") or 0
 	local ffw = find("ffw")
 	local wantFfw = (storm.phase == "active" or storm.phase == "fading") and storm.intensity >= 0.4 and wetness >= FLOOD_WETNESS
+	local keepFfw = ffw ~= nil and storm.intensity >= 0.2 and wetness >= FLOOD_WETNESS - 0.15
+	if ffw and not (wantFfw or keepFfw) then
+		finish("ffw", "cancelled", WHY.ffw)
+		ffw = nil
+	end
 	if wantFfw and (not ffw or WarningInfo.remaining(ffw) < RENEW_BEFORE) then
 		local layout = StormInfo.layout(storm)
 		local rMin, rMax, fMin, fMax = math.huge, -math.huge, math.huge, -math.huge
@@ -253,6 +324,7 @@ local function tick()
 		if existing and tag == "confirmed" and existing.tag ~= "confirmed" then
 			existing.tag = "confirmed"
 			dirty = true
+			notify(existing, "confirmed", WHY.confirmed)
 		end
 
 		local outside = existing ~= nil
@@ -272,15 +344,21 @@ local function tick()
 		end
 	else
 		tornadoGone += TICK
-		if tornadoGone >= CANCEL_AFTER and find("tornado") then
-			remove("tornado")
-			print("[Warnings] Tornado Warning cancelled")
+		local existing = find("tornado")
+		if tornadoGone >= CANCEL_AFTER and existing then
+			finish("tornado", "cancelled", if existing.tag == "confirmed" then WHY.lifted else WHY.falseAlarm)
 		end
 	end
 end
 
 -- Starts the warning system. Call once, after Storm.start().
 function Warnings.start()
+	-- The channel that tells players an alert has ended
+	local event = Instance.new("RemoteEvent")
+	event.Name = "WarningNotice"
+	event.Parent = ReplicatedStorage
+	noticeEvent = event
+
 	publish()
 
 	task.spawn(function()

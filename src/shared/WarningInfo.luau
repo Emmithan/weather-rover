@@ -114,4 +114,28 @@ function WarningInfo.contains(warning, x: number, z: number): boolean
 	return inside
 end
 
+-- Distance in studs from a spot to an alert's polygon (0 when the spot is inside it)
+function WarningInfo.distanceTo(warning, x: number, z: number): number
+	if WarningInfo.contains(warning, x, z) then
+		return 0
+	end
+
+	local points = warning.points
+	local count = #points / 2
+	local best = math.huge
+
+	for i = 1, count do
+		local j = i % count + 1
+		local ax, az = points[i * 2 - 1], points[i * 2]
+		local bx, bz = points[j * 2 - 1], points[j * 2]
+		local dx, dz = bx - ax, bz - az
+		local lengthSquared = dx * dx + dz * dz
+		local t = if lengthSquared > 0 then math.clamp(((x - ax) * dx + (z - az) * dz) / lengthSquared, 0, 1) else 0
+		local px, pz = ax + dx * t, az + dz * t
+		best = math.min(best, math.sqrt((x - px) ^ 2 + (z - pz) ^ 2))
+	end
+
+	return best
+end
+
 return WarningInfo
