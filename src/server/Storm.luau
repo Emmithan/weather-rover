@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 local StormInfo = require(ReplicatedStorage.Shared.StormInfo)
 local World = require(script.Parent.World)
 local Climate = require(ReplicatedStorage.Shared.Climate)
+local Puddles = require(script.Parent.Puddles)
 
 local Storm = {}
 
@@ -33,11 +34,11 @@ local TIME_SCALE = 1 -- multiplies the waits between new storms (0.2 = five time
 --   game.ReplicatedStorage:SetAttribute("SpawnStorm", "supercell")
 
 -- Spawning
-local FIRST_STORM_DELAY = 60 -- seconds before the first severe storm
+local FIRST_STORM_DELAY = { 70, 220 } -- seconds before the first severe storm original=60secs
 local SEVERE_GAP = { 70, 220 } -- random wait between severe storms
 local MAX_SEVERE = 3 -- most severe storms alive at once
 local FIRST_SHOWER_DELAY = 20
-local SHOWER_GAP = { 40, 160 }
+local SHOWER_GAP = { 60, 180 } --original= 40,160
 local MAX_SHOWERS = 2
 local BREW_TIME = 45 -- pressure starts falling this many seconds before a severe storm forms
 
@@ -54,6 +55,7 @@ local RAIN_CORE_SLIP = 0.35 -- extra grip lost in a heavy rain core (on top of n
 local DUST_PUSH = 0.6 -- how hard a dust storm's wind shoves the rover (1 = as hard as a full storm's wind)
 local SNOW_SLIP = 0.3 -- grip lost in falling snow, on top of the rain slip
 local SNOW_GROUND_SLIP = 0.12 -- grip lost on the high mountains' packed snow
+local ICE_SLIP = 0.6 -- grip lost on a frozen puddle
 
 -- Lightning (severe storms only)
 local STRIKE_MIN_GAP = 2.5
@@ -646,6 +648,7 @@ function Storm.affect(rover: Model)
 		end
 		local snow = Climate.snowAt(position, rain, biomeTime)
 		local ice = Climate.groundSnow(position)
+		local slick = Puddles.iceAt(position)
 
 		-- Wind comes in gusts that rise and fall
 		local gust = math.clamp(0.7 + math.noise(os.clock() * 0.4, 3.7) * 1.2, 0.2, 1.3)
@@ -692,6 +695,7 @@ function Storm.affect(rover: Model)
 				* (1 - 0.85 * grab)
 				* (1 - SNOW_SLIP * snow)
 				* (1 - SNOW_GROUND_SLIP * ice)
+				* (1 - ICE_SLIP * slick)
 			if math.abs(targetGrip - wheel.currentGrip) > 0.02 then
 				wheel.currentGrip = targetGrip
 				local old = wheel.part.CustomPhysicalProperties

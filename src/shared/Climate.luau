@@ -98,7 +98,7 @@ function Climate.temperatureAt(x: number, z: number, altitude: number, clock: nu
 	local _, biome = Climate.ground(x, z)
 	local info = INFO[biome] or INFO[WorldGen.PLAINS]
 	local day = math.sin((clock - 10) / 24 * 2 * math.pi)
-	return Weather.temperatureAt(altitude, clock) + info.temp + day * 9 * (info.swing - 1)
+	return Weather.temperatureAt(altitude, clock) + info.temp + day * 9 * (info.swing - 1) - (ReplicatedStorage:GetAttribute("ClimateCold") or 0)
 end
 
 -- 0 = rain, 1 = snow, with sleet in between
@@ -193,6 +193,11 @@ function Climate.groundSnow(position: Vector3): number
 		return 0
 	end
 	return smooth((height - SNOW_LINE + 15) / 40)
+end
+
+-- Ground frost (0 to 1): builds when the air near the ground drops to freezing, and melts as it warms
+function Climate.frostAt(position: Vector3, clock: number?): number
+	return smooth((1.5 - Climate.temperatureAt(position.X, position.Z, position.Y, clock)) / 4.5)
 end
 
 -- How fast puddles dry out here (1 = normal)

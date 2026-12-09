@@ -9,7 +9,7 @@ local Climate = require(Shared:WaitForChild("Climate"))
 local BiomeVisuals = {}
 
 -- What the biome weather is doing around the camera right now (0 to 1 each). Other client scripts read this.
-BiomeVisuals.state = { dust = 0, snow = 0, mist = 0, temp = 15, biome = "Plains", summary = "" }
+BiomeVisuals.state = { dust = 0, snow = 0, mist = 0, frost = 0, temp = 15, biome = "Plains", summary = "" }
 local state = BiomeVisuals.state
 
 local WIND = Climate.WIND
@@ -329,7 +329,7 @@ function BiomeVisuals.start()
 		assign(pools.veil, veils)
 	end
 
-	local target = { dust = 0, snow = 0, mist = 0 }
+	local target = { dust = 0, snow = 0, mist = 0, frost = 0 }
 	local sampleTimer, poolTimer, findTimer = 0, UPDATE_EVERY, 0
 	local rainEmitter, hailEmitter = nil, nil
 	local warned = false
@@ -355,6 +355,7 @@ function BiomeVisuals.start()
 			local temp = Climate.temperatureAt(position.X, position.Z, position.Y, clock)
 			state.temp = temp
 			state.biome = Climate.name(position.X, position.Z)
+			target.frost = Climate.frostAt(position, clock)
 
 			local tags = {}
 			if state.snow > 0.15 then
@@ -366,6 +367,9 @@ function BiomeVisuals.start()
 			if state.mist > 0.25 then
 				table.insert(tags, "FOG")
 			end
+			if state.frost > 0.35 then
+				table.insert(tags, "FROST")
+			end
 			state.summary = string.format("%s  %d°C", string.upper(state.biome), math.floor(temp + 0.5))
 				.. (if #tags > 0 then "  " .. table.concat(tags, " + ") else "")
 		end
@@ -375,6 +379,7 @@ function BiomeVisuals.start()
 		state.dust += (target.dust - state.dust) * k
 		state.snow += (target.snow - state.snow) * k
 		state.mist += (target.mist - state.mist) * k
+		state.frost += (target.frost - state.frost) * math.min(dt * 0.4, 1) -- frost forms and melts slowly
 
 		-- Particles
 		snowPart.CFrame = CFrame.new(position + Vector3.new(0, 45, 0))
@@ -402,8 +407,7 @@ function BiomeVisuals.start()
 		end
 
 		-- Screen tint: dusty and dim, or bright and blue-white
-		grade.TintColor = Color3.new(1, 1, 1):Lerp(DUST_TINT, state.dust * 0.8):Lerp(SNOW_TINT, state.snow * 0.6)
-		grade.Brightness = -0.1 * state.dust + 0.05 * state.snow - 0.03 * state.mist
+		grade.TintColor = Color3.new(1, 1, 1):Lerp(DUST_TINT, state.dust * 0.8):Lerp(SNOW_TINT, state.snow * 0.6):Lerp(Color3.fromRGB(225, 238, 255), state.frost * 0.3)		grade.Brightness = -0.1 * state.dust + 0.05 * state.snow - 0.03 * state.mist
 		grade.Saturation = -0.22 * state.dust - 0.22 * state.snow
 		grade.Contrast = -0.06 * state.dust - 0.04 * state.mist
 

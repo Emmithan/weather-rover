@@ -363,6 +363,9 @@ local KINDS = {
 	reeds = { class = "shrub", build = reeds },
 }
 
+-- Plants that sway in the wind: the client reads their "Base" attribute to know where the ground is
+local SWAYS = { pine = true, snowpine = true, oak = true, willow = true, bush = true, juniper = true, reeds = true }
+
 -- What grows in each biome. p is the chance per candidate spot, clump makes it grow in patches (0 = evenly spread),
 -- channel gives each plant its own pattern of patches, minUp is how level the ground must be (1 = flat),
 -- and maxHeight keeps it below a certain height.
@@ -437,6 +440,9 @@ local function buildPlant(plant)
 		return
 	end
 	model.PrimaryPart = primary
+	if SWAYS[plant.kind] then
+		model:SetAttribute("Base", plant.base.Position)
+	end
 	model.Parent = chunk.folder
 
 	plant.model = model

@@ -26,8 +26,16 @@ function PuddleView.start()
 	end)
 end
 
--- How full a puddle is (0 to 1), worked out from its transparency
+-- Is the puddle frozen over? (the server sets this attribute)
+function PuddleView.frozen(puddle: BasePart): boolean
+	return puddle:GetAttribute("Frozen") == true
+end
+
+-- How full a puddle is (0 to 1), worked out from its transparency. A frozen puddle holds no splashable water.
 function PuddleView.level(puddle: BasePart): number
+	if puddle:GetAttribute("Frozen") then
+		return 0
+	end
 	return math.clamp((0.5 - puddle.Transparency) / 0.3, 0, 1)
 end
 

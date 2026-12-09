@@ -26,10 +26,20 @@ local EVAP_DAY = 0.012 -- drying rate in full sun
 local STORM_EVAP_CUT = 0.85 -- how much storm cloud slows drying (0 to 1)
 local TICK = 0.5 -- seconds between updates
 
+-- Freezing
+local FREEZE_AT = 0 -- puddles start to ice over at or below this temperature (°C)
+local THAW_AT = 2 -- ...and start to melt at or above this one
+local FREEZE_TIME = 25 -- seconds for a puddle to freeze over
+local THAW_TIME = 40 -- seconds for ice to melt
+local ICE_EVAP = 0.1 -- how much slower ice dries out than water
+
 -- Ground dampness (shared with the clients, which darken the terrain)
 local WET_TIME = 50 -- seconds of full storm to soak the ground
 local DRY_NIGHT = 260 -- seconds for soaked ground to dry at night
 local DRY_DAY = 120 -- ...and in full sun
+
+local WATER_COLOR = Color3.fromRGB(78, 96, 116)
+local ICE_COLOR = Color3.fromRGB(190, 216, 234)
 
 local PUDDLE_GROUND = {
 	[Enum.Material.Grass] = true,
@@ -40,6 +50,7 @@ local PUDDLE_GROUND = {
 }
 
 local sites = {}
+local frozen = {} -- the puddles that are frozen solid right now
 local folder: Folder? = nil
 
 -- 0 at night, 1 at midday
@@ -47,22 +58,30 @@ local function sunlight(): number
 	return math.clamp(math.sin((Lighting.ClockTime - 6) / 12 * math.pi), 0, 1)
 end
 
--- Sizes and fades a puddle to match how full it is
+-- Sizes and colors a puddle to match how full and how frozen it is
 local function show(site)
-	local level = site.level
-	if math.abs(level - site.shown) < 0.015 then
+	local level, ice = site.level, site.ice
+	if math.abs(level - site.shown) < 0.015 and math.abs(ice - site.iceShown) < 0.02 then
 		return
 	end
-	site.shown = level
+	site.shown, site.iceShown = level, ice
 
+	local part = site.part
 	if level < 0.03 then
-		site.part.Transparency = 1
+		part.Transparency = 1
 		return
 	end
 
 	local scale = math.sqrt(level) -- area grows with the water, not the width
-	site.part.Size = Vector3.new(0.2, site.radius * 2 * scale * site.stretch, site.radius * 2 * scale)
-	site.part.Transparency = 0.5 - 0.3 * level
+	part.Size = Vector3.new(0.2, site.radius * 2 * scale * site.stretch, site.radius * 2 * scale)
+
+	-- Water is see-through, and ice is much more opaque
+	local water = 0.5 - 0.3 * level
+	local solid = 0.3 + 0.1 * (1 - level)
+	part.Transparency = water + (solid - water) * ice
+	part.Color = WATER_COLOR:Lerp(ICE_COLOR, ice)
+	part.Reflectance = 0.3 - 0.12 * ice
+	part.Material = if ice > 0.5 then Enum.Material.Ice else Enum.Material.Glass
 end
 
 -- Finds puddle spots across the map. Run once, after the terrain and survey sites exist.
@@ -170,7 +189,7 @@ function Puddles.create()
 		part.Name = "Puddle"
 		part.Shape = Enum.PartType.Cylinder
 		part.Material = Enum.Material.Glass
-		part.Color = Color3.fromRGB(78, 96, 116)
+		part.Color = WATER_COLOR
 		part.Reflectance = 0.3
 		part.Anchored = true
 		part.CanCollide = false
@@ -190,6 +209,9 @@ function Puddles.create()
 			stretch = rng:NextNumber(0.8, 1.3),
 			level = 0,
 			shown = -1,
+			ice = 0, -- how frozen it is (0 = water, 1 = solid ice)
+			iceShown = -1,
+			solid = false,
 		})
 
 		if #sites % 15 == 0 then
@@ -200,7 +222,41 @@ function Puddles.create()
 	print(string.format("[Puddles] %d puddle spots found", #sites))
 end
 
--- Fills and dries the puddles, and keeps the shared ground dampness up to date. Run once.
+-- How icy the ground is under a spot (0 = none, 1 = on a frozen puddle). Rovers lose grip on ice.
+function Puddles.iceAt(position: Vector3): number
+	local best = 0
+	for site in frozen do
+		local reach = site.radius * math.sqrt(math.max(site.level, 0.05)) * math.max(site.stretch, 1) + 3
+		local dx, dz = position.X - site.position.X, position.Z - site.position.Z
+		if dx * dx + dz * dz < reach * reach then
+			best = math.max(best, site.ice)
+		end
+	end
+	return best
+end
+
+-- Testing helper: fills every puddle to a level (0 to 1). Run from the Command Bar (Server context):
+--   require(game.ServerScriptService.Server.Puddles).fill(1)
+function Puddles.fill(level: number)
+	for _, site in sites do
+		site.level = math.clamp(level, 0, 1)
+		show(site)
+	end
+end
+
+-- Testing helper: the position of the puddle nearest to a spot
+function Puddles.nearest(position: Vector3): Vector3?
+	local best, bestDistance = nil, math.huge
+	for _, site in sites do
+		local distance = (site.position - position).Magnitude
+		if distance < bestDistance then
+			best, bestDistance = site.position, distance
+		end
+	end
+	return best
+end
+
+-- Fills and dries the puddles, freezes and thaws them, and keeps the shared ground dampness up to date. Run once.
 function Puddles.start()
 	task.spawn(function()
 		local wetness = 0
@@ -217,6 +273,7 @@ function Puddles.start()
 			local raining = storm.phase ~= "calm" and storm.intensity > 0.02
 			local sun = sunlight()
 			local evaporation = EVAP_NIGHT + (EVAP_DAY - EVAP_NIGHT) * sun
+			local clock = Lighting.ClockTime
 
 			for _, site in sites do
 				local rain, cloud = 0, 0
@@ -229,8 +286,34 @@ function Puddles.start()
 				-- Snow doesn't fill puddles
 				rain *= 1 - Climate.precipSnow(site.position, math.min(rain, 1))
 
+				-- Cold ground ices over any puddle that holds water, and warmth melts it again
+				local temp = Climate.temperatureAt(site.position.X, site.position.Z, site.position.Y, clock)
+				if temp <= FREEZE_AT and site.level > 0.05 then
+					site.ice = math.min(site.ice + dt / FREEZE_TIME, 1)
+				elseif temp >= THAW_AT then
+					site.ice = math.max(site.ice - dt / THAW_TIME, 0)
+				end
+
+				local solid = site.ice > 0.5
 				local drying = evaporation * (1 - STORM_EVAP_CUT * cloud) * Climate.evaporation(site.position.X, site.position.Z)
+				if solid then
+					rain = 0
+					drying *= ICE_EVAP
+				end
+
 				site.level = math.clamp(site.level + (rain * FILL_RATE - drying) * dt, 0, 1)
+				if site.level < 0.03 then
+					site.ice = 0
+					solid = false
+				end
+
+				-- Tell everyone (and the rover grip code) when a puddle freezes or thaws
+				if solid ~= site.solid then
+					site.solid = solid
+					site.part:SetAttribute("Frozen", solid)
+					frozen[site] = if solid then true else nil
+				end
+
 				show(site)
 			end
 

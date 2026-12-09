@@ -27,6 +27,7 @@ local Sirens = require(script.Sirens)
 local DishTracker = require(script.DishTracker)
 local Compass = require(script.Compass)
 local AmbientSound = require(script.AmbientSound)
+local TreeSway = require(script.TreeSway)
 
 -- Storm modules first: HUD.start() waits for the world to finish building
 Loading.start()
@@ -58,3 +59,4 @@ DishTracker.start()
 Compass.start()
 HUD.start()
 AmbientSound.start()
+TreeSway.start()
