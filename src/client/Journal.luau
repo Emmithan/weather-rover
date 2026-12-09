@@ -184,7 +184,9 @@ function Journal.start()
 				TextSize = 14,
 				TextColor3 = Color3.new(1, 1, 1),
 				TextXAlignment = Enum.TextXAlignment.Left,
-				Text = string.format("Site %d  -  %s", entry.site, clockText(entry.clock)),
+				Text = if entry.ef
+					then string.format("EF%d TORNADO  -  %d mph  -  %s", entry.ef, entry.mph or 0, clockText(entry.clock))
+					else string.format("Site %d  -  %s", entry.site, clockText(entry.clock)),
 			}, row)
 
 			new("TextLabel", {
@@ -415,6 +417,31 @@ function Journal.start()
 			end
 			task.wait(1)
 		end
+	end)
+
+	-- Tornado intercepts show up in the log as soon as they're transmitted
+	task.spawn(function()
+		local tornadoReport = ReplicatedStorage:WaitForChild("TornadoReport")
+		tornadoReport.OnClientEvent:Connect(function(r)
+			if r.kind == "transmitted" or r.kind == "recovered" then
+				table.insert(entries, {
+					t = os.time(),
+					site = 0,
+					temp = r.temp or 0,
+					pres = r.pres or 1000,
+					wind = r.peak * 0.44704,
+					alt = math.floor((r.alt or 0) + 0.5),
+					cond = "storm",
+					clock = r.clock or 0,
+					ef = r.ef,
+					mph = r.peak,
+				})
+				stale = true
+				if window.Visible then
+					refresh()
+				end
+			end
+		end)
 	end)
 
 	refresh()

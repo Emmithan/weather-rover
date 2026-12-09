@@ -1,7 +1,9 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local StormInfo = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("StormInfo"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local StormInfo = require(Shared:WaitForChild("StormInfo"))
+local EFScale = require(Shared:WaitForChild("EFScale"))
 
 local Tornado = {}
 
@@ -12,9 +14,7 @@ local CHUNKS = 26 -- flying debris
 local DUST_PUFFS = 10 -- ground dust cloud
 
 local TOP_HEIGHT = 210 -- where the funnel meets the wall cloud
-local TOP_RADIUS = 30 -- width at the cloud
-local BOTTOM_RADIUS = 8 -- width at the ground
-local SHAKE_RANGE = 170 -- studs from the tornado where the camera starts to shake
+local SHAKE_RANGE = 170 -- studs from an EF2 where the camera starts to shake (bigger tornadoes reach further)
 local MAX_SHAKE = 0.07
 
 -- Only the terrain counts as "ground" when finding where the funnel touches down
@@ -26,8 +26,9 @@ local function lerp(a: number, b: number, t: number): number
 	return a + (b - a) * t
 end
 
-local function radiusAt(t: number): number
-	return BOTTOM_RADIUS + (TOP_RADIUS - BOTTOM_RADIUS) * t ^ 2.2
+-- Funnel radius at a height (0 = ground, 1 = cloud)
+local function radiusAt(t: number, bottom: number, top: number): number
+	return bottom + (top - bottom) * t ^ 2.2
 end
 
 -- Hides or shows a part without touching it when nothing has changed
@@ -117,6 +118,7 @@ function Tornado.start()
 		local shade = rng:NextInteger(40, 90)
 		local entry = newEntry(Enum.PartType.Block, 0, Color3.fromRGB(shade + 15, shade, shade - 10), Enum.Material.Wood)
 		entry.part.Size = Vector3.new(size, size * rng:NextNumber(0.4, 1), size * rng:NextNumber(0.6, 1.4))
+		entry.baseSize = entry.part.Size
 		entry.t = rng:NextNumber(0.02, 0.5)
 		entry.angle = rng:NextNumber(0, math.pi * 2)
 		entry.extra = rng:NextNumber(4, 24)
@@ -132,12 +134,13 @@ function Tornado.start()
 	local rayTimer = 1
 	local shown = false
 	local currentStrength = 0
+	local currentEf = EFScale.get(0)
+	local appliedEf = nil
 
 	RunService.RenderStepped:Connect(function(dt)
 		local tornado = StormInfo.tornado()
 		currentStrength = tornado.strength
 
-		local visible = tornado.strength > 0.01
 		-- A funnel cloud can hang from the wall cloud before a tornado touches down, or without ever doing so
 		local aloft = tornado.strength <= 0.01 and tornado.rotation > 0.4
 		local visible = tornado.strength > 0.01 or aloft
@@ -150,6 +153,19 @@ function Tornado.start()
 			return
 		end
 
+		-- How big this tornado is (its EF rating decides the width of the funnel and the dust and debris around it)
+		local ef = EFScale.get(tornado.ef)
+		currentEf = ef
+		local bottom, top = ef.radius, ef.top
+		local scale = bottom / 9
+		if ef ~= appliedEf then
+			appliedEf = ef
+			for _, chunk in chunks do
+				chunk.part.Size = chunk.baseSize * math.clamp(scale, 0.6, 2)
+			end
+		end
+
+		-- The funnel hangs from the wall cloud of the storm that owns it
 		local owner = StormInfo.find(tornado.stormId) or StormInfo.get()
 		local wall = StormInfo.wallCenter(owner)
 
@@ -184,8 +200,8 @@ function Tornado.start()
 			basePos = basePos:Lerp(baseTarget, follow)
 		end
 
-		local top = topPos :: Vector3
-		local base = basePos :: Vector3
+		local topPoint = topPos :: Vector3
+		local basePoint = basePos :: Vector3
 		local time = os.clock()
 
 		-- The funnel descends from the cloud while forming, and thins and lifts as it ropes out
@@ -201,10 +217,11 @@ function Tornado.start()
 		end
 
 		-- Centerline of the funnel from the ground (t = 0) up to the cloud (t = 1), swaying as it goes
+		local sway = 12 * math.sqrt(scale)
 		local function axisPoint(t: number): Vector3
-			local point = base:Lerp(top, t)
-			local sway = Vector3.new(math.noise(time * 0.6, t * 2.5, 1.3), 0, math.noise(time * 0.6, t * 2.5, 7.9))
-			return point + sway * 12 * math.sin(t * math.pi)
+			local point = basePoint:Lerp(topPoint, t)
+			local drift = Vector3.new(math.noise(time * 0.6, t * 2.5, 1.3), 0, math.noise(time * 0.6, t * 2.5, 7.9))
+			return point + drift * sway * math.sin(t * math.pi)
 		end
 
 		for _, segment in body do
@@ -212,7 +229,7 @@ function Tornado.start()
 			hide(segment, mid < 1 - reach)
 
 			local p1, p2 = axisPoint(segment.t1), axisPoint(segment.t2)
-			local r = radiusAt(mid) * thick
+			local r = radiusAt(mid, bottom, top) * thick
 			segment.part.Size = Vector3.new((p2 - p1).Magnitude * 1.25, r * 2, r * 2)
 			allFrames[segment.index] = CFrame.lookAt((p1 + p2) / 2, p2) * CFrame.Angles(0, math.pi / 2, 0)
 		end
@@ -220,7 +237,7 @@ function Tornado.start()
 		for _, orbiter in orbiters do
 			hide(orbiter, orbiter.t < 1 - reach)
 
-			local r = radiusAt(orbiter.t) * thick
+			local r = radiusAt(orbiter.t, bottom, top) * thick
 			local angle = orbiter.angle + time * (2 + (1 - orbiter.t) * 4)
 			local size = 4 + r * 0.6
 			orbiter.part.Size = Vector3.new(size, size, size)
@@ -234,16 +251,16 @@ function Tornado.start()
 			hide(puff, grounded < 0.05)
 
 			local angle = puff.angle + time * puff.speed
-			local ring = puff.ring * (0.6 + 0.4 * grounded)
-			local width = math.max(puff.width * grounded, 0.1)
+			local ring = puff.ring * (0.6 + 0.4 * grounded) * scale
+			local width = math.max(puff.width * grounded * scale, 0.1)
 			puff.part.Size = Vector3.new(width, width * 0.42, width)
-			allFrames[puff.index] = CFrame.new(base + Vector3.new(math.cos(angle) * ring, puff.lift, math.sin(angle) * ring))
+			allFrames[puff.index] = CFrame.new(basePoint + Vector3.new(math.cos(angle) * ring, puff.lift * math.sqrt(scale), math.sin(angle) * ring))
 		end
 
 		for _, chunk in chunks do
 			hide(chunk, grounded < 0.2)
 
-			local r = radiusAt(chunk.t) * thick + chunk.extra * (0.5 + 0.5 * thick)
+			local r = radiusAt(chunk.t, bottom, top) * thick + chunk.extra * scale * (0.5 + 0.5 * thick)
 			local angle = chunk.angle + time * chunk.speed
 			local position = axisPoint(chunk.t)
 				+ Vector3.new(math.cos(angle) * r, math.sin(time * 1.7 + chunk.angle) * 3, math.sin(angle) * r)
@@ -254,7 +271,7 @@ function Tornado.start()
 		workspace:BulkMoveTo(allParts, allFrames, Enum.BulkMoveMode.FireCFrameChanged)
 	end)
 
-	-- The camera rattles when you're near the funnel
+	-- The camera rattles when you're near the funnel, more so for a bigger tornado
 	RunService:BindToRenderStep("TornadoShake", Enum.RenderPriority.Camera.Value + 2, function()
 		if not shown or not basePos then
 			return
@@ -263,7 +280,8 @@ function Tornado.start()
 		local camera = workspace.CurrentCamera
 		local cameraPosition = camera.CFrame.Position
 		local distance = Vector2.new(cameraPosition.X - basePos.X, cameraPosition.Z - basePos.Z).Magnitude
-		local amount = MAX_SHAKE * math.clamp(1 - distance / SHAKE_RANGE, 0, 1) ^ 2 * currentStrength
+		local range = SHAKE_RANGE * currentEf.pull / 105
+		local amount = MAX_SHAKE * currentEf.power * math.clamp(1 - distance / range, 0, 1) ^ 2 * currentStrength
 		if amount > 0.001 then
 			local t = os.clock()
 			camera.CFrame = camera.CFrame

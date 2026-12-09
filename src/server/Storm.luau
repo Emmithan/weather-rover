@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local StormInfo = require(ReplicatedStorage.Shared.StormInfo)
+local EFScale = require(ReplicatedStorage.Shared.EFScale)
 local World = require(script.Parent.World)
 local Climate = require(ReplicatedStorage.Shared.Climate)
 local Puddles = require(script.Parent.Puddles)
@@ -12,6 +13,9 @@ local Storm = {}
 
 -- Fires with the ground position of every lightning strike (other server scripts can listen)
 Storm.Struck = Instance.new("BindableEvent")
+
+-- Fires with the storm when its tornado lifts: that's when it gets its official rating
+Storm.Rated = Instance.new("BindableEvent")
 
 -- Every storm that's currently alive. The warning system reads this.
 Storm.storms = {}
@@ -27,6 +31,7 @@ end
 local FORCE_TYPE = nil -- set to a storm kind (like "supercell" or "thundershower") to always get that kind of its group
 local TORNADO_CHANCE_SCALE = 1 -- multiplies every type's tornado chance (set to 10 to guarantee tornadoes while testing)
 local FORCE_SCENARIO = nil -- "falseAlarm", "missed", "normal", "short", "late" or "none": forces how warnings treat severe storms
+local FORCE_EF = nil -- set to 0 through 5 to give every tornado that rating (or, from the Command Bar: game.ReplicatedStorage:SetAttribute("ForceEF", 4))
 local SEVERE_ENABLED = true -- turn off to test showers alone
 local SHOWERS_ENABLED = true -- turn off to test severe storms alone
 local TIME_SCALE = 1 -- multiplies the waits between new storms (0.2 = five times faster)
@@ -34,10 +39,10 @@ local TIME_SCALE = 1 -- multiplies the waits between new storms (0.2 = five time
 --   game.ReplicatedStorage:SetAttribute("SpawnStorm", "supercell")
 
 -- Spawning
-local FIRST_STORM_DELAY = { 70, 220 } -- seconds before the first severe storm original=60secs
+local FIRST_STORM_DELAY = math.random(60,120) -- seconds before the first severe storm original=60secs
 local SEVERE_GAP = { 70, 220 } -- random wait between severe storms
 local MAX_SEVERE = 3 -- most severe storms alive at once
-local FIRST_SHOWER_DELAY = 20
+local FIRST_SHOWER_DELAY = math.random(60,120)
 local SHOWER_GAP = { 60, 180 } --original= 40,160
 local MAX_SHOWERS = 2
 local BREW_TIME = 45 -- pressure starts falling this many seconds before a severe storm forms
@@ -61,17 +66,28 @@ local ICE_SLIP = 0.6 -- grip lost on a frozen puddle
 local STRIKE_MIN_GAP = 2.5
 local STRIKE_MAX_GAP = 7
 
--- Tornadoes (only one can be on the ground at a time)
+-- Tornadoes (only one can be on the ground at a time). Sizes and strengths come from the rating in EFScale.luau.
 local TORNADO_FORM = 6
 local TORNADO_ROPE = 8
 local TORNADO_WANDER = 25
-local TORNADO_PULL_RADIUS = 110
-local TORNADO_PULL = 120
-local TORNADO_SWIRL = 90
-local TORNADO_LIFT = 420
-local TORNADO_LIFT_RADIUS = 65
-local TORNADO_KILL_PLAYERS = 48
+local TORNADO_PULL = 150 -- inward acceleration at its strongest, before the rating's power is applied (gravity is 196)
+local TORNADO_SWIRL = 90 -- sideways acceleration that spins a rover around it
 local ROTATION_LEAD = 35 -- the radar shows rotation building this many seconds before a real tornado touches down
+
+-- Being caught: inside a rating's capture distance a formed tornado grabs the rover and carries it up the funnel
+local CAPTURE_MIN_STRENGTH = 0.55 -- the funnel has to be this far formed to grab anything
+local RELEASE_BELOW = 0.25 -- everything caught is let go once the tornado is this weak
+local RIDE_MAX = 18 -- longest a rover is carried before it's thrown clear (seconds)
+local RIDE_ORBIT_SPEED = 42 -- how fast a caught rover circles the funnel (at EF2 power)
+local RIDE_TURN = 2.4 -- how fast it spins (radians per second, at EF2 power)
+
+-- Flinging: when a rover is torn apart, its driver is thrown clear (all scaled by the rating's power)
+local FLING_SPEED = 60 -- sideways, around the funnel
+local FLING_OUT = 45 -- outward
+local FLING_UP = 32 -- upward
+local FLING_DPS = 18 -- bleeding damage after being flung
+local FLING_BLEED = 6 -- seconds the bleeding lasts
+local FLING_LIMP = 2.5 -- seconds a flung player stays limp
 
 -- How reliable the forecast is for severe storms. Every number is a chance from 0 to 1.
 local FORECAST = {
@@ -86,6 +102,58 @@ local TORNADO_CLASSES = { normal = true, short = true, late = true, none = true 
 
 local function roundTo(value: number, steps: number): number
 	return math.floor(value * steps + 0.5) / steps
+end
+
+local flung = {} -- player -> { bleed = seconds of bleeding left, limp = seconds left limp }
+
+-- Where something caught in the funnel is headed: round and round it, and up
+local function spiral(position: Vector3, center: Vector3, groundY: number, base: number, widen: number, extra: number, orbitSpeed: number, climb: number, ceiling: number)
+	local offset = Vector3.new(position.X - center.X, 0, position.Z - center.Z)
+	local distance = math.max(offset.Magnitude, 1)
+	local radial = offset / distance
+	local tangent = Vector3.new(-radial.Z, 0, radial.X)
+
+	-- The funnel widens with height, so whatever's caught spirals outward as it climbs
+	local height = position.Y - groundY
+	local orbit = base + height * widen + extra
+	local radialSpeed = math.clamp((orbit - distance) * 1.6, -55, 55)
+	local up = if height < ceiling then climb else math.clamp((ceiling - height) * 0.8, -20, 0)
+
+	return tangent * orbitSpeed + radial * radialSpeed + Vector3.yAxis * up, radial, tangent
+end
+
+-- Throws a player clear (their rover was torn apart) and starts the bleeding
+local function fling(character: Model, velocity: Vector3)
+	local player = Players:GetPlayerFromCharacter(character)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not (player and humanoid and root) or humanoid.Health <= 0 then
+		return
+	end
+
+	flung[player] = { bleed = FLING_BLEED, limp = FLING_LIMP }
+
+	-- Wait a moment so the seat is gone before the velocity is set
+	task.defer(function()
+		if root.Parent and humanoid.Health > 0 then
+			humanoid.PlatformStand = true
+			pcall(function()
+				root:SetNetworkOwner(nil)
+			end)
+			root.AssemblyLinearVelocity = velocity
+			root.AssemblyAngularVelocity = Vector3.new(math.random() * 8 - 4, math.random() * 10 - 5, math.random() * 8 - 4)
+		end
+	end)
+end
+
+-- The storm that has a tornado on the ground right now (nil if there isn't one)
+function Storm.tornadoStorm()
+	for _, s in Storm.storms do
+		if s.tornadoStrength > 0 then
+			return s
+		end
+	end
+	return nil
 end
 
 -- Starts the storm cycle. Call once after the world is built.
@@ -142,6 +210,15 @@ function Storm.start()
 			end
 		end
 		return last
+	end
+
+	-- A tornado's EF rating: stronger ones come from supercells
+	local function pickEF(kind: string): number
+		local forced = ReplicatedStorage:GetAttribute("ForceEF") or FORCE_EF
+		if type(forced) == "number" then
+			return math.clamp(math.floor(forced), 0, 5)
+		end
+		return EFScale.pick(EFScale.WEIGHTS[kind] or EFScale.WEIGHTS.default, rng)
 	end
 
 	-- How the warning for a real tornado will behave
@@ -249,6 +326,9 @@ function Storm.start()
 			plan = nil,
 			scenario = nil,
 			dropIn = nil,
+			ef = nil, -- the tornado's EF rating (storms that never make one leave this empty)
+			peakMph = nil, -- its strongest winds
+			touched = false,
 		}
 		nextId += 1
 
@@ -263,12 +343,14 @@ function Storm.start()
 
 			if tornadic then
 				storm.plan = { drop = rng:NextNumber(8, 20), mature = rng:NextNumber(22, 32) }
+				storm.ef = pickEF(kind)
+				storm.peakMph = EFScale.randomPeak(storm.ef, rng)
 			end
 			storm.scenario = rollScenario(kind, tornadic)
 
 			table.insert(notes, if storm.scenario.warned then "warned on time" else "MISSED (no watch, severe warning late or absent)")
 			if tornadic then
-				table.insert(notes, "tornado, warning: " .. storm.scenario.tornado)
+				table.insert(notes, string.format("tornado EF%d (%d mph), warning: %s", storm.ef, math.floor(storm.peakMph + 0.5), storm.scenario.tornado))
 			end
 			if storm.scenario.falseAlarm then
 				table.insert(notes, "FALSE ALARM planned")
@@ -324,6 +406,7 @@ function Storm.start()
 				rx = roundTo(s.rotPos.X, 10),
 				rz = roundTo(s.rotPos.Z, 10),
 				ts = roundTo(s.tornadoStrength, 100),
+				ef = s.ef,
 			})
 		end
 
@@ -336,6 +419,7 @@ function Storm.start()
 		ReplicatedStorage:SetAttribute("TornadoStrength", if featured then featured.tornadoStrength else 0)
 		ReplicatedStorage:SetAttribute("TornadoRotation", if featured then featured.rotation else 0)
 		ReplicatedStorage:SetAttribute("TornadoStormId", if featured then featured.id else 0)
+		ReplicatedStorage:SetAttribute("TornadoEF", if featured and featured.ef then featured.ef else 0)
 	end
 
 	RunService.Heartbeat:Connect(function(dt)
@@ -423,6 +507,15 @@ function Storm.start()
 				end
 			elseif s.phase == "fading" then
 				s.tornadoPhase, s.tornadoStrength, s.plan = "none", 0, nil
+			end
+
+			-- The tornado is rated once it has lifted, like a real damage survey
+			if s.tornadoStrength > 0 then
+				s.touched = true
+			elseif s.touched then
+				s.touched = false
+				print(string.format("[Storm] tornado lifted: rated EF%d (peak winds %d mph)", s.ef or 0, math.floor((s.peakMph or 0) + 0.5)))
+				Storm.Rated:Fire(s)
 			end
 
 			-- Seconds until the funnel touches down (the warning system reads this)
@@ -534,26 +627,86 @@ function Storm.start()
 		end
 	end)
 
-	-- The tornado kills anyone who gets too close, in a rover or out of one
-	task.spawn(function()
-		while true do
-			task.wait(0.1)
-			local tornado = StormInfo.tornado()
-			if tornado.strength > 0.5 then
-				for _, player in Players:GetPlayers() do
-					local character = player.Character
-					local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-					local root = character and character:FindFirstChild("HumanoidRootPart")
-					if humanoid and root and humanoid.Health > 0 then
-						local offset = Vector3.new(root.Position.X - tornado.position.X, 0, root.Position.Z - tornado.position.Z)
-						if offset.Magnitude < TORNADO_KILL_PLAYERS * tornado.strength then
-							local spin = if offset.Magnitude > 0.5 then Vector3.new(-offset.Z, 0, offset.X).Unit * 80 else Vector3.zero
-							pcall(function()
-								root:SetNetworkOwner(nil)
-							end)
-							root.AssemblyLinearVelocity = spin + Vector3.new(0, 90, 0)
-							humanoid.Health = 0
-						end
+	-- Players caught by a tornado: swept up, hurt for as long as they're held, and flung when a rover comes apart
+	local carried = {} -- players on foot who have been swept up
+
+	RunService.Heartbeat:Connect(function(dt)
+		local tornado = StormInfo.tornado()
+		local center = tornado.position
+		local ef = EFScale.get(tornado.ef)
+		local groundY = World.heightAt(center.X, center.Z)
+
+		for _, player in Players:GetPlayers() do
+			local character = player.Character
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			local root = character and character:FindFirstChild("HumanoidRootPart")
+
+			if not (humanoid and root) or humanoid.Health <= 0 then
+				flung[player] = nil
+				carried[player] = nil
+				continue
+			end
+
+			-- Bleeding from being flung (this goes straight to health, so spawn shields don't stop it)
+			local f = flung[player]
+			if f then
+				humanoid.Health -= FLING_DPS * dt
+				f.bleed -= dt
+				f.limp -= dt
+				if f.limp <= 0 and humanoid.PlatformStand then
+					humanoid.PlatformStand = false
+					pcall(function()
+						root:SetNetworkOwnershipAuto()
+					end)
+				end
+				if f.bleed <= 0 then
+					flung[player] = nil
+				end
+			end
+
+			local seat = humanoid.SeatPart
+			local rover = seat and seat:IsA("VehicleSeat") and seat.Parent
+
+			if rover and rover:GetAttribute("Captured") then
+				-- Riding in a caught rover: constant damage for as long as it's held
+				humanoid.Health -= ef.riderDps * dt
+			else
+				-- On foot: swept up when too close to a formed tornado
+				local state = carried[player]
+				local flat = Vector2.new(root.Position.X - center.X, root.Position.Z - center.Z).Magnitude
+
+				if not state and not seat and tornado.strength >= CAPTURE_MIN_STRENGTH and flat < ef.foot then
+					state = { extra = rng:NextNumber(0, 4) }
+					carried[player] = state
+					humanoid.PlatformStand = true
+					pcall(function()
+						root:SetNetworkOwner(nil)
+					end)
+				end
+
+				if state then
+					if tornado.strength < RELEASE_BELOW then
+						carried[player] = nil
+						humanoid.PlatformStand = false
+						pcall(function()
+							root:SetNetworkOwnershipAuto()
+						end)
+					else
+						local target = spiral(
+							root.Position,
+							center,
+							groundY,
+							ef.radius * 1.2,
+							ef.top / 200,
+							state.extra,
+							RIDE_ORBIT_SPEED * (0.75 + 0.25 * ef.power),
+							ef.climb,
+							ef.ceiling
+						)
+						root.AssemblyLinearVelocity = root.AssemblyLinearVelocity:Lerp(target, math.min(dt * 4, 1))
+							+ Vector3.new(0, workspace.Gravity * dt, 0)
+						root.AssemblyAngularVelocity = Vector3.new(3, 5, 2)
+						humanoid.Health -= ef.footDps * dt
 					end
 				end
 			end
@@ -563,12 +716,15 @@ function Storm.start()
 	publish(nil)
 end
 
--- Makes a rover feel the weather: rain reduces grip, severe storms push it around, a tornado drags it in.
+-- Makes a rover feel the weather: rain reduces grip, severe storms push it around, and a tornado
+-- drags it in, picks it up and carries it up the funnel.
 function Storm.affect(rover: Model)
 	local chassis = rover.PrimaryPart
-	if not chassis then
+	local seat = rover:FindFirstChildOfClass("VehicleSeat")
+	if not chassis or not seat then
 		return
 	end
+	local rng = Random.new()
 
 	-- Find the wheels (the cylinders) and remember their normal grip
 	local wheels = {}
@@ -592,33 +748,119 @@ function Storm.affect(rover: Model)
 	wind.Force = Vector3.zero
 	wind.Parent = chassis
 
-	-- The wheels hang off the body on suspension, so lifting a rover means lifting all of it
-	local function totalMass(): number
-		local seen, mass = {}, 0
+	-- Everything in the rover that moves on its own: the body (with its driver), the wheel hubs and the wheels
+	local roots = {}
+	local function findRoots()
+		table.clear(roots)
+		local seen = {}
 		for _, part in rover:GetDescendants() do
 			if part:IsA("BasePart") then
 				local root = part.AssemblyRootPart
 				if root and not seen[root] then
 					seen[root] = true
-					mass += root.AssemblyMass
+					table.insert(roots, root)
 				end
 			end
 		end
-		return mass
 	end
+	findRoots()
+	local rootTimer = 0
 
-	local fullMass = totalMass()
-	local massTimer = 0
-	local captured = false
+	local ride = nil -- set while a tornado is carrying this rover
+	local rideHumanoid = nil -- whoever was driving it
 
 	local connection = RunService.Heartbeat:Connect(function(dt)
-		massTimer += dt
-		if massTimer >= 1 then
-			massTimer = 0
-			fullMass = totalMass()
+		rootTimer += dt
+		if rootTimer >= 1 then
+			rootTimer = 0
+			findRoots()
 		end
 
 		local position = chassis.Position
+		local tornado = StormInfo.tornado()
+		local center = tornado.position
+		local ef = EFScale.get(tornado.ef)
+		local flat = Vector2.new(position.X - center.X, position.Z - center.Z).Magnitude
+
+		-- Close enough to a tornado that's properly formed? It grabs the rover.
+		if not ride and tornado.strength >= CAPTURE_MIN_STRENGTH and flat < ef.capture then
+			findRoots()
+			ride = {
+				age = 0,
+				ef = ef,
+				extra = rng:NextNumber(0, 4),
+				spin = Vector3.new(
+					rng:NextNumber(-0.9, 0.9) * ef.power,
+					(if rng:NextNumber() < 0.5 then -1 else 1) * RIDE_TURN * ef.power,
+					rng:NextNumber(-0.9, 0.9) * ef.power
+				),
+				out = Vector3.new(0, FLING_UP * ef.power, 0),
+			}
+			rover:SetAttribute("Captured", true)
+			pcall(function()
+				chassis:SetNetworkOwner(nil) -- from here the server steers it
+			end)
+		end
+
+		-- Caught: the server carries the rover round and up the funnel
+		if ride then
+			ride.age += dt
+			local occupant = seat.Occupant
+			if occupant then
+				rideHumanoid = occupant
+			end
+
+			local weak = tornado.strength < RELEASE_BELOW
+			if weak or ride.age > RIDE_MAX then
+				-- Let go. A rover that was carried too long is thrown clear, and one that's lost its tornado just drops.
+				if not weak then
+					for _, root in roots do
+						if root.Parent then
+							root.AssemblyLinearVelocity = ride.out
+						end
+					end
+				end
+				ride = nil
+				rover:SetAttribute("Captured", nil)
+				rover:SetAttribute("TornadoGrab", 0)
+				wind.Force = Vector3.zero
+				pcall(function()
+					chassis:SetNetworkOwnershipAuto()
+				end)
+				return
+			end
+
+			local rideEf = ride.ef
+			local groundY = World.heightAt(center.X, center.Z)
+			local target, radial, tangent = spiral(
+				position,
+				center,
+				groundY,
+				rideEf.radius * 1.2,
+				rideEf.top / 200,
+				ride.extra,
+				RIDE_ORBIT_SPEED * (0.75 + 0.25 * rideEf.power),
+				rideEf.climb,
+				rideEf.ceiling
+			)
+			ride.out = (tangent * FLING_SPEED + radial * FLING_OUT + Vector3.new(0, FLING_UP, 0)) * rideEf.power
+
+			-- Spin up over the first moments, and move every piece together so the suspension isn't torn apart
+			local spin = ride.spin * math.min(ride.age / 1.5, 1)
+			local blend = math.min(dt * 4, 1)
+			local antiGravity = Vector3.new(0, workspace.Gravity * dt, 0) -- gives back what gravity takes each frame
+			for _, root in roots do
+				if root.Parent then
+					local wanted = target + spin:Cross(root.Position - position)
+					root.AssemblyLinearVelocity = root.AssemblyLinearVelocity:Lerp(wanted, blend) + antiGravity
+					root.AssemblyAngularVelocity = spin
+				end
+			end
+
+			wind.Force = Vector3.zero
+			rover:SetAttribute("TornadoGrab", 1) -- switches off the slope traction downforce too
+			return
+		end
 
 		-- Add up what every storm does to this spot
 		local push = Vector3.zero -- wind, from severe storms (showers only breathe on you)
@@ -640,7 +882,7 @@ function Storm.affect(rover: Model)
 			end
 		end
 
-		-- Biome weather: dust storms shove you around, and snow (falling, or packed on the high mountains) makes the ground slippery
+		-- Biome weather: dust storms shove you around, and snow, ice and frozen puddles make the ground slippery
 		local biomeTime = Climate.time()
 		local dust = Climate.dustAt(position, biomeTime)
 		if dust > 0.02 then
@@ -654,42 +896,21 @@ function Storm.affect(rover: Model)
 		local gust = math.clamp(0.7 + math.noise(os.clock() * 0.4, 3.7) * 1.2, 0.2, 1.3)
 		local acceleration = push * WIND_ACCEL * gust
 
-		-- Tornado: drags the rover in, spins it around, and lifts it near the core
+		-- A tornado's pull starts well before it can grab you, so there's time to drive away
 		local grab = 0
-		local tornado = StormInfo.tornado()
-		if tornado.strength > 0.05 then
-			local toTornado = Vector3.new(tornado.position.X - position.X, 0, tornado.position.Z - position.Z)
-			local distance = toTornado.Magnitude
-			if distance < TORNADO_PULL_RADIUS and distance > 0.5 then
-				local inward = toTornado / distance
-				local spin = Vector3.new(-inward.Z, 0, inward.X)
-				grab = math.clamp((1 - distance / TORNADO_PULL_RADIUS) * 1.5, 0, 1) * tornado.strength
-				local lift = math.clamp(1 - distance / TORNADO_LIFT_RADIUS, 0, 1) * tornado.strength
-				acceleration += (inward * TORNADO_PULL + spin * TORNADO_SWIRL) * grab + Vector3.yAxis * TORNADO_LIFT * lift
-			end
+		if tornado.strength > 0.05 and flat < ef.pull and flat > 0.5 then
+			local inward = Vector3.new(center.X - position.X, 0, center.Z - position.Z) / flat
+			local spin = Vector3.new(-inward.Z, 0, inward.X)
+			grab = math.clamp((1 - flat / ef.pull) * 2, 0, 1) * tornado.strength
+			acceleration += (inward * TORNADO_PULL + spin * TORNADO_SWIRL) * ef.power * grab
 		end
 		rover:SetAttribute("TornadoGrab", grab)
 
-		-- Sideways pushes act on the body, but lift has to carry the whole rover
-		local sideways = Vector3.new(acceleration.X, 0, acceleration.Z) * chassis.AssemblyMass
-		wind.Force = sideways + Vector3.new(0, acceleration.Y * fullMass, 0)
+		wind.Force = acceleration * chassis.AssemblyMass
 
-		-- Caught in a tornado: the server takes over the rover's physics, so the pull and lift always work
-		if grab > 0.08 and not captured then
-			captured = true
-			pcall(function()
-				chassis:SetNetworkOwner(nil)
-			end)
-		elseif grab < 0.02 and captured then
-			captured = false
-			pcall(function()
-				chassis:SetNetworkOwnershipAuto()
-			end)
-		end
-
-		-- Rain makes the wheels slippery, a heavy core much more so, and a tornado's grip takes it away
+		-- Rain makes the wheels slippery, a heavy core much more so, and a tornado's pull takes the grip away
 		for _, wheel in wheels do
-				local targetGrip = wheel.baseGrip
+			local targetGrip = wheel.baseGrip
 				* (1 - (1 - MIN_GRIP) * rain)
 				* (1 - RAIN_CORE_SLIP * core)
 				* (1 - 0.85 * grab)
@@ -712,6 +933,11 @@ function Storm.affect(rover: Model)
 
 	rover.Destroying:Connect(function()
 		connection:Disconnect()
+
+		-- Torn apart while it was holding someone: throw them clear
+		if ride and rideHumanoid and rideHumanoid.Parent and rideHumanoid.Health > 0 then
+			fling(rideHumanoid.Parent, ride.out)
+		end
 	end)
 end
 

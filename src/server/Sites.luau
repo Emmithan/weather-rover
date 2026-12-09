@@ -182,4 +182,7 @@ function Sites.start(readingEvent: RemoteEvent)
 	end)
 end
 
+-- Other scripts (tornado data) take readings the same way
+Sites.measure = measure
+
 return Sites

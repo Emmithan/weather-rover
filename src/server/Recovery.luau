@@ -17,6 +17,11 @@ rightEvent.Name = "RightRover"
 rightEvent.Parent = ReplicatedStorage
 
 local function rightRover(rover: Model)
+
+	if rover:GetAttribute("Captured") then
+		return -- you can't right a rover that a tornado is carrying
+	end
+
 	local chassis = rover.PrimaryPart
 	if not chassis then
 		return

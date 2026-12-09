@@ -7,6 +7,7 @@ local SoundService = game:GetService("SoundService")
 
 local StormInfo = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("StormInfo"))
 local BiomeVisuals = require(script.Parent.BiomeVisuals)
+local EFScale = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("EFScale"))
 
 local StormSound = {}
 
@@ -196,7 +197,7 @@ function StormSound.start()
 		local roarSpeed = 1
 		if tornado.strength > 0.05 then
 			local distance = Vector2.new(position.X - tornado.position.X, position.Z - tornado.position.Z).Magnitude
-			local near = math.clamp(1 - distance / TORNADO_HEARING, 0, 1) ^ 1.3
+			local near = math.clamp(1 - distance / (TORNADO_HEARING * EFScale.get(tornado.ef).pull / 105), 0, 1) ^ 1.3
 			roar = near * tornado.strength
 			roarSpeed = 0.9 - 0.2 * near
 		end

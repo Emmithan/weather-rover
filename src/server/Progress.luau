@@ -53,6 +53,8 @@ local function cleanEntry(entry)
 		alt = entry.alt,
 		cond = cond,
 		clock = if type(entry.clock) == "number" then entry.clock else 0,
+		ef = if type(entry.ef) == "number" then entry.ef else nil,
+		mph = if type(entry.mph) == "number" then entry.mph else nil,
 	}
 end
 
@@ -158,6 +160,18 @@ function Progress.award(player: Player, reading): number
 	return points
 end
 
+-- Adds credits straight to a player (tornado data is paid this way)
+function Progress.grant(player: Player, points: number)
+	local profile = profiles[player]
+	if not profile then
+		return
+	end
+
+	profile.credits += math.max(math.floor(points), 0)
+	profile.dirty = true
+	publish(player, profile)
+end
+
 -- Writes a reading into the player's journal. Also stamps the reading with the current time.
 function Progress.record(player: Player, reading)
 	local profile = profiles[player]
@@ -176,6 +190,8 @@ function Progress.record(player: Player, reading)
 		alt = math.floor(reading.altitude + 0.5),
 		cond = reading.conditions,
 		clock = round1(reading.clock or 0),
+		ef = reading.ef,
+		mph = if reading.mph then round1(reading.mph) else nil,
 	})
 
 	while #profile.journal > MAX_JOURNAL do

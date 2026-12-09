@@ -2,6 +2,8 @@ local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local EFScale = require(script.Parent.EFScale)
+
 local StormInfo = {}
 
 local TORNADO_UNIT = 120 -- the tornado's radar signature is drawn at this scale, whatever the storm's size
@@ -458,6 +460,7 @@ function StormInfo.list()
 							rotation = d.ro or 0,
 							rotPos = Vector3.new(d.rx or 0, 0, d.rz or 0),
 							tornadoStrength = d.ts or 0,
+							ef = d.ef,
 						}
 						table.insert(cache.list, storm)
 						cache.byId[storm.id] = storm
@@ -800,6 +803,7 @@ function StormInfo.tornado()
 		strength = ReplicatedStorage:GetAttribute("TornadoStrength") or 0,
 		rotation = ReplicatedStorage:GetAttribute("TornadoRotation") or 0,
 		stormId = ReplicatedStorage:GetAttribute("TornadoStormId") or 0,
+		ef = ReplicatedStorage:GetAttribute("TornadoEF") or 0,
 	}
 end
 
@@ -840,7 +844,7 @@ local function reflectivityOf(position: Vector3, storm): number
 	-- Rotation: a hook echo that builds before a tornado (false alarms only get a weak one), and debris once it's down
 	local hook = math.max(storm.tornadoStrength or 0, storm.rotation or 0)
 	if hook > 0.05 and storm.rotPos then
-		local rel = Vector3.new(position.X - storm.rotPos.X, 0, position.Z - storm.rotPos.Z) / TORNADO_UNIT
+		local rel = Vector3.new(position.X - storm.rotPos.X, 0, position.Z - storm.rotPos.Z) / (TORNADO_UNIT * EFScale.get(storm.ef or 0).radius / 9)
 		local pr, pf = rel:Dot(right), rel:Dot(forward)
 
 		local hookRadius = 0.22

@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 local StormInfo = require(ReplicatedStorage.Shared.StormInfo)
 local WorldGen = require(ReplicatedStorage.Shared.WorldGen)
 local Hull = require(script.Parent.Hull)
+local EFScale = require(ReplicatedStorage.Shared.EFScale)
 
 local Vegetation = {}
 
@@ -832,6 +833,9 @@ function Vegetation.start()
 
 		local tornado = StormInfo.tornado()
 		local center = tornado.position
+		local ef = EFScale.get(tornado.ef)
+		local grow = math.clamp(ef.radius / 9, 0.5, 2.7) -- bigger tornadoes spiral debris out wider
+		local reachScale = ef.pull / 105 -- ...and tear plants out from further away
 
 		-- Tear out plants near the funnel, closest first (only the chunks near it are checked)
 		timer += dt
@@ -839,7 +843,7 @@ function Vegetation.start()
 			timer = 0
 
 			if #airborne < MAX_AIRBORNE then
-				local widest = RIP_RADIUS.shrub * tornado.strength
+				local widest = RIP_RADIUS.shrub * reachScale * tornado.strength
 				local candidates = {}
 
 				for _, chunk in chunks do
@@ -849,7 +853,7 @@ function Vegetation.start()
 							if plant.state == "rooted" and plant.model then
 								local position = plant.base.Position
 								local distance = Vector2.new(position.X - center.X, position.Z - center.Z).Magnitude
-								local reach = RIP_RADIUS[plant.class] * tornado.strength
+								local reach = RIP_RADIUS[plant.class] * reachScale * tornado.strength
 								if distance < reach then
 									table.insert(candidates, { plant = plant, score = distance / reach })
 								end
@@ -891,12 +895,13 @@ function Vegetation.start()
 
 					-- The funnel widens with height, so debris spirals outward as it climbs
 					local height = position.Y - item.groundY
-					local orbit = 6 + height * 0.3 + item.extra
+					local orbit = (6 + height * 0.3 + item.extra) * grow
 					local radialSpeed = math.clamp((orbit - distance) * 1.5, -45, 45)
-					local up = if height < CEILING then CLIMB_SPEED * item.climb else math.clamp((CEILING - height) * 0.8, -20, 0)
+					local up = if height < ef.ceiling then CLIMB_SPEED * (ef.climb / 24) * item.climb else math.clamp((ef.ceiling - height) * 0.8, -20, 0)
 
-					local wanted = tangent * ORBIT_SPEED + radial * radialSpeed + Vector3.yAxis * up
+					local wanted = tangent * ORBIT_SPEED * (0.75 + 0.25 * ef.power) + radial * radialSpeed + Vector3.yAxis * up
 					primary.AssemblyLinearVelocity = primary.AssemblyLinearVelocity:Lerp(wanted, math.min(dt * 3, 1))
+						+ Vector3.new(0, workspace.Gravity * dt, 0)
 					primary.AssemblyAngularVelocity = item.spin
 
 					-- Smash into a rover? The plant breaks away and the rover takes the damage
