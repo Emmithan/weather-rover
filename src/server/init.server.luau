@@ -12,12 +12,14 @@ local Traction = require(script.Traction)
 local Storm = require(script.Storm)
 local Warnings = require(script.Warnings)
 local TornadoData = require(script.TornadoData)
+local DamagePaths = require(script.DamagePaths)
 local Hull = require(script.Hull)
 local Recovery = require(script.Recovery)
 local Sites = require(script.Sites)
 local Sirens = require(script.Sirens)
 local Progress = require(script.Progress)
 local Horn = require(script.Horn)
+
 
 -- Nobody spawns until the terrain exists, or they'd fall into the void
 Players.CharacterAutoLoads = false
@@ -47,6 +49,7 @@ Sirens.create()
 Storm.start()
 Warnings.start()
 TornadoData.start()
+DamagePaths.start()
 
 local roverOf: { [Player]: Model } = {}
 local slotOf: { [Player]: number } = {}

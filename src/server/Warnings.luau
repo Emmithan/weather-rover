@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local StormInfo = require(ReplicatedStorage.Shared.StormInfo)
 local WarningInfo = require(ReplicatedStorage.Shared.WarningInfo)
+local Detection = require(ReplicatedStorage.Shared.Detection)
 local Storm = require(script.Parent.Storm)
 
 local Warnings = {}
@@ -117,7 +118,8 @@ local function notify(warning, action: string, text: string)
 			kind = warning.kind,
 			action = action,
 			text = text,
-			covered = covered,
+			covered = covered or (action == "upgraded" and (warning.threat or 0) >= 3),
+			threat = warning.threat,
 			tag = warning.tag,
 		})
 	end
@@ -145,7 +147,7 @@ end
 
 -- Puts out an alert. A new one of the same kind for the same storm replaces the old, quietly.
 -- tag is "radar" or "confirmed" for tornado warnings.
-local function issue(kind: string, storm, points: { number }, tag: string?)
+local function issue(kind: string, storm, points: { number }, tag: string?, extra: any?)
 	replace(kind, storm.id)
 
 	local info = WarningInfo.TYPES[kind]
@@ -162,6 +164,8 @@ local function issue(kind: string, storm, points: { number }, tag: string?)
 		dx = math.floor(fx * 1000 + 0.5) / 1000,
 		dz = math.floor(fz * 1000 + 0.5) / 1000,
 		tag = tag,
+		threat = extra and extra.threat or 0,
+		vrot = extra and extra.vrot,
 	})
 	nextId += 1
 	dirty = true
@@ -264,6 +268,10 @@ local function handle(s)
 			st.tornadoGone = 0
 			local existing = find("tornado", s.id)
 
+			-- What radar says about the rotation right now (the same reading the TVS marker shows)
+			local vrot = Detection.rotationNear(s)
+			local level = WarningInfo.threatFor(vrot)
+
 			-- Touchdown confirms a warning that was issued on radar rotation
 			if existing and tag == "confirmed" and existing.tag ~= "confirmed" then
 				existing.tag = "confirmed"
@@ -282,7 +290,31 @@ local function handle(s)
 					r0, f0 = wall.r, wall.f
 				end
 				local duration = WarningInfo.TYPES.tornado.duration
-				issue("tornado", s, polygon(s, r0 - 130, r0 + 130, r0 - 240, r0 + 240, f0 - 140, f0 + speed * duration), tag)
+				issue(
+					"tornado",
+					s,
+					polygon(s, r0 - 130, r0 + 130, r0 - 240, r0 + 240, f0 - 140, f0 + speed * duration),
+					tag,
+					{ threat = existing and existing.threat or 0, vrot = vrot }
+				)
+			end
+
+			-- Keep the rotation reading current, and upgrade the wording as the tornado shows itself to be stronger
+			local current = find("tornado", s.id)
+			if current then
+				local rounded = math.floor(vrot + 0.5)
+				if current.vrot ~= rounded then
+					current.vrot = rounded
+					dirty = true
+				end
+
+				if level > (current.threat or 0) then
+					issue("tornado", s, current.points, current.tag, { threat = level, vrot = rounded })
+					local upgraded = find("tornado", s.id)
+					if upgraded then
+						notify(upgraded, "upgraded", WarningInfo.THREAT[level].text)
+					end
+				end
 			end
 		else
 			st.tornadoGone += TICK

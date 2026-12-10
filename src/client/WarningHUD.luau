@@ -48,7 +48,7 @@ function WarningHUD.start()
 	local banner = new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, 104),
-		Size = UDim2.fromOffset(460, 50),
+		Size = UDim2.fromOffset(520, 70),
 		BorderSizePixel = 0,
 		Visible = false,
 	}, gui)
@@ -64,6 +64,13 @@ function WarningHUD.start()
 	local subtitle = new("TextLabel", {
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(12, 28),
+		Size = UDim2.new(1, -24, 0, 18),
+		Font = Enum.Font.GothamMedium,
+		TextSize = 13,
+	}, banner)
+	local detail = new("TextLabel", {
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(12, 48),
 		Size = UDim2.new(1, -24, 0, 18),
 		Font = Enum.Font.GothamMedium,
 		TextSize = 13,
@@ -127,7 +134,7 @@ function WarningHUD.start()
 
 	local alerted = {}
 	local bannerInfo = nil
-	local bannerTornado = false
+	local bannerFlash = 0
 	local timer = 0
 
 	local function refresh()
@@ -157,7 +164,11 @@ function WarningHUD.start()
 			if visible then
 				row.swatch.BackgroundColor3 = alert.info.color
 				local tag = alert.warning.tag
-				row.name.Text = if tag then alert.info.name .. " (" .. TAG_SHORT[tag] .. ")" else alert.info.name
+				local label = alert.info.name
+				if alert.warning.kind == "tornado" then
+					label = WarningInfo.THREAT[alert.warning.threat or 0].head
+				end
+				row.name.Text = if tag then label .. " (" .. TAG_SHORT[tag] .. ")" else label
 				row.time.Text = formatTime(WarningInfo.remaining(alert.warning))
 			end
 		end
@@ -182,19 +193,36 @@ function WarningHUD.start()
 
 		banner.Visible = covering ~= nil
 		if covering then
+			local warning = covering.warning
+			local isTornado = warning.kind == "tornado"
+			local head, line = covering.info.name, "IN EFFECT FOR YOUR LOCATION"
+			local fill = covering.info.color
+			bannerFlash = 0
+
+			if isTornado then
+				head, line = WarningInfo.describe(warning)
+				local threat = WarningInfo.THREAT[warning.threat or 0]
+				fill = threat.color or fill
+				bannerFlash = if (warning.threat or 0) >= 3 then 12 else 7
+			end
+
 			bannerInfo = covering.info
-			bannerTornado = covering.warning.kind == "tornado"
-			banner.BackgroundColor3 = covering.info.color
-			title.Text = covering.info.name
+			banner.BackgroundColor3 = fill
+			title.Text = head
 			title.TextColor3 = covering.info.text
+			subtitle.Text = line
 			subtitle.TextColor3 = covering.info.text
-			local tag = covering.warning.tag
-			local remaining = formatTime(WarningInfo.remaining(covering.warning))
-			local extra = if count > 1 then string.format("  (+%d more)", count - 1) else ""
-			subtitle.Text = if tag
-				then string.format("%s - %s left%s", TAG_TEXT[tag], remaining, extra)
-				else string.format("In effect for your location - %s left%s", remaining, extra
-			)
+			detail.TextColor3 = covering.info.text
+
+			local parts = {}
+			if isTornado and warning.vrot and warning.vrot >= 30 then
+				table.insert(parts, string.format("ROTATION %d MPH", warning.vrot))
+			end
+			table.insert(parts, formatTime(WarningInfo.remaining(warning)) .. " LEFT")
+			if count > 1 then
+				table.insert(parts, string.format("+%d MORE", count - 1))
+			end
+			detail.Text = table.concat(parts, "  -  ")
 		else
 			bannerInfo = nil
 		end
@@ -208,8 +236,12 @@ function WarningHUD.start()
 		end
 
 		-- Tornado warnings flash
-		if bannerInfo and banner.Visible then
-			banner.BackgroundTransparency = if bannerTornado then 0.05 + 0.3 * (0.5 + 0.5 * math.sin(os.clock() * 7)) else 0.1
+		if bannerInfo and banner.Visible and bannerFlash > 0 then
+			local flash = math.floor(os.clock() * bannerFlash) % 2 == 0
+
+			banner.BackgroundTransparency = if flash then 0 else 0.35
+		else
+			banner.BackgroundTransparency = 0
 		end
 	end)
 end

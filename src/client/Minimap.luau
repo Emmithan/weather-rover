@@ -7,6 +7,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local StormInfo = require(Shared:WaitForChild("StormInfo"))
 local WorldGen = require(Shared:WaitForChild("WorldGen"))
 local Detection = require(Shared:WaitForChild("Detection"))
+local Upgrades = require(Shared:WaitForChild("Upgrades"))
 local MapData = require(script.Parent.MapData)
 
 local Minimap = {}
@@ -16,7 +17,8 @@ local GRID = 40 -- terrain cells per side that are kept up to date around you
 local VIEW_CELLS = 36 -- cells across the visible map (the spare ones hide the scrolling at the edge)
 local LEVELS = { 8, 22, 56, 114 } -- studs per cell at each zoom level (press M); the last shows the whole map
 
-local RADAR_CELLS = 28 -- radar resolution: cells per side (lower is cheaper)
+local RADAR_BASE = 28 -- radar grid with no upgrades: cells per side (the Radar Array adds more)
+local SWEEP_BUDGET = 0.0025 -- seconds per frame the radar spends painting
 local RADAR_RATE = 8 -- radar refreshes per second
 local COUPLET_MIN = 30 -- the couplet readout shows once the inbound-to-outbound jump reaches this many mph
 local COUPLET_STRONG = 110 -- ...and turns red at this one
@@ -147,26 +149,37 @@ function Minimap.start()
 	}, clip)
 	Minimap.content = content
 
-	-- Radar: a grid of colored cells that follows the storm
+	-- Radar: a grid of colored cells that follows the storm. The Radar Array upgrade makes the grid finer.
 	local cells = {}
-	for row = 1, RADAR_CELLS do
-		for col = 1, RADAR_CELLS do
-			local radarCell = new("Frame", {
-				AnchorPoint = Vector2.new(0.5, 0.5),
-				BorderSizePixel = 0,
-				Visible = false,
-				ZIndex = 3,
-			}, content)
-			table.insert(cells, {
-				frame = radarCell,
-				row = row,
-				col = col,
-				u = (col - 0.5) / RADAR_CELLS * 2 - 1, -- -1 to 1 across the radar
-				v = (row - 0.5) / RADAR_CELLS * 2 - 1,
-				vr = nil, -- the velocity toward or away from you, in velocity views
-			})
+	local radarCells = RADAR_BASE
+
+	local function buildRadarCells(count: number)
+		for _, old in cells do
+			old.frame:Destroy()
+		end
+		table.clear(cells)
+		radarCells = count
+
+		for row = 1, count do
+			for col = 1, count do
+				local radarCell = new("Frame", {
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					BorderSizePixel = 0,
+					Visible = false,
+					ZIndex = 3,
+				}, content)
+				table.insert(cells, {
+					frame = radarCell,
+					row = row,
+					col = col,
+					u = (col - 0.5) / count * 2 - 1, -- -1 to 1 across the radar
+					v = (row - 0.5) / count * 2 - 1,
+					vr = nil, -- the velocity toward or away from you, in velocity views
+				})
+			end
 		end
 	end
+	buildRadarCells(radarCells)
 
 	-- Marks the tornado on the radar: a pulsing ring over the debris signature (reflectivity view)
 	local debrisRing = new("Frame", {
@@ -595,10 +608,13 @@ function Minimap.start()
 		end
 	end
 
-	-- Samples the storm across the area the map shows, and colors the radar cells
+	-- The radar paints the area the map shows a few cells per frame (a "sweep"),
+	-- so even the finest grid never causes a hitch.
 	local radarShown = false
+	local sweep = nil
 
 	local function hideRadar()
+		sweep = nil
 		if radarShown then
 			radarShown = false
 			for _, radarCell in cells do
@@ -609,7 +625,7 @@ function Minimap.start()
 		shearLabel.Text = ""
 	end
 
-	local function updateRadar(storm, active: boolean, position: Vector3)
+	local function beginSweep(storm, active: boolean, position: Vector3)
 		local velocityMode = mode ~= 1
 		refLegend.Visible = active and not velocityMode
 		velLegend.Visible = active and velocityMode
@@ -620,31 +636,78 @@ function Minimap.start()
 		end
 
 		radarShown = true
-
-		-- The radar covers what the map is showing, so it gets sharper as you zoom in
 		local reach = VIEW_CELLS * cell / 2 * 1.1
-		local cellSize = reach * 2 / RADAR_CELLS / size * 1.08 -- a little overlap hides gaps
-		local srm = mode == 3
+		sweep = {
+			storm = storm,
+			x = position.X,
+			z = position.Z,
+			reach = reach,
+			cellSize = reach * 2 / radarCells / size * 1.08, -- a little overlap hides gaps
+			velocity = velocityMode,
+			srm = mode == 3,
+			index = 0,
+		}
+	end
 
-		for _, radarCell in cells do
-			local x = position.X + radarCell.u * reach
-			local z = position.Z + radarCell.v * reach
+	-- Rotation shows up as inbound and outbound winds side by side: find the strongest such pair
+	local function readCouplet()
+		local best = 0
+		for index, radarCell in cells do
+			local a = radarCell.vr
+			if a then
+				if radarCell.col < radarCells then
+					local b = cells[index + 1].vr
+					if b and a * b < 0 then
+						best = math.max(best, math.abs(a - b))
+					end
+				end
+				if radarCell.row < radarCells then
+					local b = cells[index + radarCells].vr
+					if b and a * b < 0 then
+						best = math.max(best, math.abs(a - b))
+					end
+				end
+			end
+		end
+
+		if best >= COUPLET_MIN then
+			shearLabel.Text = string.format("COUPLET %d mph", math.floor(best + 0.5))
+			shearLabel.TextColor3 = if best >= COUPLET_STRONG then Color3.fromRGB(255, 90, 80) else Color3.fromRGB(255, 190, 60)
+		else
+			shearLabel.Text = ""
+		end
+	end
+
+	local function stepSweep(budget: number)
+		local s = sweep
+		if not s then
+			return
+		end
+
+		local total = radarCells * radarCells
+		local deadline = os.clock() + budget
+
+		while s.index < total and os.clock() < deadline do
+			s.index += 1
+			local radarCell = cells[s.index]
+			local x = s.x + radarCell.u * s.reach
+			local z = s.z + radarCell.v * s.reach
 			local point = Vector3.new(x, 0, z)
 			local color, transparency = nil, 0.1
 			radarCell.vr = nil
 
-			if velocityMode then
+			if s.velocity then
 				-- Doppler only sees the part of the wind moving toward or away from the radar (your rover)
-				if StormInfo.intensityAt(point, storm) > 0.04 then
-					local away = Vector3.new(x - position.X, 0, z - position.Z)
+				if StormInfo.intensityAt(point, s.storm) > 0.04 then
+					local away = Vector3.new(x - s.x, 0, z - s.z)
 					if away.Magnitude > 4 then
-						local vr = StormInfo.windAt(point, storm, srm):Dot(away.Unit)
+						local vr = StormInfo.windAt(point, s.storm, s.srm):Dot(away.Unit)
 						radarCell.vr = vr
 						color = velocityColor(vr)
 					end
 				end
 			else
-				local dbz = StormInfo.reflectivity(point, storm)
+				local dbz = StormInfo.reflectivity(point, s.storm)
 				color = radarColor(dbz)
 				transparency = if dbz < 20 then 0.45 elseif dbz < 35 then 0.25 else 0.08
 			end
@@ -652,7 +715,7 @@ function Minimap.start()
 			if color then
 				radarCell.frame.Visible = true
 				radarCell.frame.Position = UDim2.fromScale((x + half) / size, (z + half) / size)
-				radarCell.frame.Size = UDim2.fromScale(cellSize, cellSize)
+				radarCell.frame.Size = UDim2.fromScale(s.cellSize, s.cellSize)
 				radarCell.frame.BackgroundColor3 = color
 				radarCell.frame.BackgroundTransparency = transparency
 			else
@@ -660,35 +723,13 @@ function Minimap.start()
 			end
 		end
 
-		-- Rotation shows up as inbound and outbound winds side by side: find the strongest such pair
-		if velocityMode then
-			local best = 0
-			for index, radarCell in cells do
-				local a = radarCell.vr
-				if a then
-					if radarCell.col < RADAR_CELLS then
-						local b = cells[index + 1].vr
-						if b and a * b < 0 then
-							best = math.max(best, math.abs(a - b))
-						end
-					end
-					if radarCell.row < RADAR_CELLS then
-						local b = cells[index + RADAR_CELLS].vr
-						if b and a * b < 0 then
-							best = math.max(best, math.abs(a - b))
-						end
-					end
-				end
-			end
-
-			if best >= COUPLET_MIN then
-				shearLabel.Text = string.format("COUPLET %d mph", math.floor(best + 0.5))
-				shearLabel.TextColor3 = if best >= COUPLET_STRONG then Color3.fromRGB(255, 90, 80) else Color3.fromRGB(255, 190, 60)
+		if s.index >= total then
+			sweep = nil
+			if s.velocity then
+				readCouplet()
 			else
 				shearLabel.Text = ""
 			end
-		else
-			shearLabel.Text = ""
 		end
 	end
 
@@ -746,11 +787,21 @@ function Minimap.start()
 		local storm = StormInfo.get()
 		local active = storm.phase ~= "calm" and storm.intensity > 0.02
 
-		radarTimer += dt
-		if radarTimer >= 1 / RADAR_RATE then
-			radarTimer = 0
-			updateRadar(storm, active, position)
+		-- A radar upgrade changes how fine the grid is
+		local radarLevel = Players.LocalPlayer:GetAttribute("RadarLevel") or 0
+		local wantedCells = Upgrades.radarCells(radarLevel)
+		if wantedCells ~= radarCells then
+			hideRadar()
+			buildRadarCells(wantedCells)
+			radarTimer = 1
 		end
+
+		radarTimer += dt
+		if not sweep and radarTimer >= 1 / RADAR_RATE then
+			radarTimer = 0
+			beginSweep(storm, active, position)
+		end
+		stepSweep(SWEEP_BUDGET)
 
 		-- Tornado ring (it's part of the reflectivity picture)
 		local tornado = StormInfo.tornado()
@@ -764,6 +815,8 @@ function Minimap.start()
 		-- Mesocyclone circles and tornadic vortex signature triangles
 		Detection.update(dt)
 
+		local radarRange = Upgrades.radarRange(Players.LocalPlayer:GetAttribute("RadarLevel") or 0)
+		local outOfRange = false
 		local bestMeso, bestTvs = nil, nil
 		for id, record in Detection.byStorm do
 			local set = detectMarkers[id]
@@ -773,6 +826,9 @@ function Minimap.start()
 			end
 
 			local meso = record.meso
+			if meso and Vector2.new(meso.x - position.X, meso.z - position.Z).Magnitude > radarRange then
+				meso, outOfRange = nil, true
+			end
 			set.mesoFrame.Visible = meso ~= nil
 			if meso then
 				local target = Vector2.new(meso.x, meso.z)
@@ -789,6 +845,9 @@ function Minimap.start()
 			end
 
 			local tvs = record.tvs
+			if tvs and Vector2.new(tvs.x - position.X, tvs.z - position.Z).Magnitude > radarRange then
+				tvs, outOfRange = nil, true
+			end
 			set.tvsFrame.Visible = tvs ~= nil
 			if tvs then
 				local target = Vector2.new(tvs.x, tvs.z)
@@ -818,7 +877,7 @@ function Minimap.start()
 		if bestMeso then
 			table.insert(parts, string.format("MESO %d %s", math.floor(bestMeso.vrot + 0.5), Detection.RANK_SHORT[bestMeso.rank]))
 		end
-		detectLabel.Text = table.concat(parts, "  ")
+		detectLabel.Text = if #parts == 0 and outOfRange then "ROTATION OUT OF RANGE" else table.concat(parts, "  ")
 		detectLabel.TextColor3 = if bestTvs then TVS_COLOR elseif bestMeso then MESO_COLORS[bestMeso.rank] else Color3.new(1, 1, 1)
 
 		-- Other players

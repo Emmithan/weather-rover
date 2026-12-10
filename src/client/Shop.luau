@@ -6,7 +6,7 @@ local Upgrades = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("
 
 local Shop = {}
 
-local LEVEL_ATTRIBUTE = { hull = "HullLevel", suspension = "SuspensionLevel", barometer = "BarometerLevel", speed = "SpeedLevel" }
+local LEVEL_ATTRIBUTE = { hull = "HullLevel", suspension = "SuspensionLevel", barometer = "BarometerLevel", speed = "SpeedLevel", radar = "RadarLevel" }
 
 local CYAN = Color3.fromRGB(0, 220, 255)
 local GOOD = Color3.fromRGB(120, 220, 150)
@@ -48,7 +48,7 @@ function Shop.start()
 	local window = new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(470, 460),
+		Size = UDim2.fromOffset(470, 545),
 		BackgroundColor3 = DARK,
 		BackgroundTransparency = 0.08,
 		BorderSizePixel = 0,
@@ -81,7 +81,7 @@ function Shop.start()
 	local rows = new("Frame", {
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(20, 52),
-		Size = UDim2.new(1, -40, 0, 340),
+		Size = UDim2.new(1, -40, 0, 425),
 	}, window)
 	new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, rows)
 
@@ -196,7 +196,7 @@ function Shop.start()
 	end
 
 	-- Redraw whenever credits or levels change
-	for _, attribute in { "Credits", "HullLevel", "SuspensionLevel", "BarometerLevel", "SpeedLevel" } do
+	for _, attribute in { "Credits", "HullLevel", "SuspensionLevel", "BarometerLevel", "SpeedLevel", "RadarLevel" } do
 		player:GetAttributeChangedSignal(attribute):Connect(refresh)
 	end
 	refresh()

@@ -255,4 +255,19 @@ function Detection.update(dt: number)
 	end
 end
 
+-- Rotation measured right at a storm's known rotation center, the same reading the TVS marker reports.
+-- (The warning system on the server uses this, since it doesn't run the scan.)
+function Detection.rotationNear(s): number
+	local pos = s.rotPos
+	if not pos or math.max(s.tornadoStrength or 0, s.rotation or 0) < 0.05 then
+		return 0
+	end
+
+	local strongest = 0
+	for _, baseline in REPORT_BASELINES do
+		strongest = math.max(strongest, rotationAt(s, pos.X, pos.Z, baseline))
+	end
+	return strongest
+end
+
 return Detection

@@ -154,4 +154,50 @@ function WarningInfo.distanceTo(warning, x: number, z: number): number
 	return best
 end
 
+-- How a Tornado Warning is worded as radar sees stronger rotation (rotational velocity in mph)
+WarningInfo.THREAT_AT = { 115, 150, 190 } -- the rotation that gets each wording level
+
+WarningInfo.THREAT = {
+	[0] = { head = "TORNADO WARNING", line = "", text = "A tornado is possible." },
+	[1] = {
+		head = "TORNADO WARNING",
+		line = "LARGE AND DANGEROUS TORNADO",
+		text = "A large, dangerous tornado is on the ground.",
+	},
+	[2] = {
+		head = "TORNADO WARNING",
+		line = "EXTREMELY DANGEROUS TORNADO - CONSIDERABLE DAMAGE THREAT",
+		text = "An extremely dangerous tornado is on the ground. Considerable damage is likely.",
+		color = Color3.fromRGB(190, 10, 40),
+	},
+	[3] = {
+		head = "TORNADO EMERGENCY",
+		line = "CATASTROPHIC DAMAGE THREAT - TAKE COVER NOW",
+		text = "A violent tornado is on the ground. Catastrophic damage is expected.",
+		color = Color3.fromRGB(180, 0, 220),
+	},
+}
+
+-- Which wording level a rotation reading earns (0 to 3)
+function WarningInfo.threatFor(vrot: number): number
+	local level = 0
+	for index, limit in WarningInfo.THREAT_AT do
+		if vrot >= limit then
+			level = index
+		end
+	end
+	return level
+end
+
+-- The headline and the line under it for a tornado warning
+function WarningInfo.describe(warning): (string, string)
+	local level = warning.threat or 0
+	local entry = WarningInfo.THREAT[level] or WarningInfo.THREAT[0]
+	if level == 0 then
+		return entry.head,
+			if warning.tag == "confirmed" then "TORNADO CONFIRMED ON THE GROUND" else "RADAR INDICATED ROTATION - A TORNADO IS POSSIBLE"
+	end
+	return entry.head, entry.line
+end
+
 return WarningInfo

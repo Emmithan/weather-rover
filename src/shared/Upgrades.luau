@@ -1,6 +1,6 @@
 local Upgrades = {}
 
-Upgrades.order = { "hull", "suspension", "barometer", "speed" }
+Upgrades.order = { "hull", "suspension", "barometer", "speed", "radar" }
 
 -- costs[n] is the price of reaching level n
 Upgrades.list = {
@@ -24,6 +24,11 @@ Upgrades.list = {
 		description = "+10% top speed per level",
 		costs = { 70, 150, 260 },
 	},
+		radar = {
+		name = "Radar Array",
+		description = "Finer radar grid and longer range for rotation markers",
+		costs = { 80, 170, 280 },
+	},
 }
 
 function Upgrades.maxLevel(key: string): number
@@ -42,6 +47,16 @@ end
 -- How much faster the rover drives at each level (1 = normal speed)
 function Upgrades.speedMultiplier(level: number): number
 	return 1 + 0.1 * level
+end
+
+-- Radar grid size (cells per side) and how far away the radar can pick out rotation markers
+function Upgrades.radarCells(level: number): number
+	return 28 + 8 * math.clamp(level, 0, 3)
+end
+
+local RADAR_RANGE = { 800, 1200, 1700, 2400 }
+function Upgrades.radarRange(level: number): number
+	return RADAR_RANGE[math.clamp(level, 0, 3) + 1]
 end
 
 return Upgrades

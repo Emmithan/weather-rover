@@ -13,7 +13,7 @@ local CLEAR_SOUND_ID = ""
 local SHOW_COVERED = 9 -- seconds a notice stays up when it applies to your location
 local SHOW_OTHER = 5 -- ...and when it doesn't
 local MAX_NOTICES = 4
-local TOP = 164 -- sits just under the warning banner
+local TOP = 178 -- sits just under the warning banner
 
 local DARK = Color3.fromRGB(15, 20, 28)
 local ACTION_WORD = { cancelled = "CANCELLED", expired = "EXPIRED" }
@@ -79,9 +79,15 @@ function WarningNotices.start()
 		new("UICorner", { CornerRadius = UDim.new(0, 8) }, toast)
 		new("Frame", { Size = UDim2.new(0, 6, 1, 0), BackgroundColor3 = info.color, BorderSizePixel = 0 }, toast)
 
-		local title = if notice.action == "confirmed"
-			then "TORNADO CONFIRMED"
-			else info.name .. " " .. (ACTION_WORD[notice.action] or "ENDED")
+		local title
+		if notice.action == "confirmed" then
+			title = "TORNADO CONFIRMED"
+		elseif notice.action == "upgraded" then
+			local threat = WarningInfo.THREAT[notice.threat or 0]
+			title = if (notice.threat or 0) >= 3 then threat.head else threat.head .. " UPGRADED"
+		else
+			title = info.name .. " " .. (ACTION_WORD[notice.action] or "ENDED")
+		end
 
 		new("TextLabel", {
 			BackgroundTransparency = 1,
@@ -103,7 +109,7 @@ function WarningNotices.start()
 				TextSize = 13,
 				TextColor3 = Color3.fromRGB(190, 200, 210),
 				TextXAlignment = Enum.TextXAlignment.Left,
-				Text = "Your area: " .. notice.text,
+				Text = (if notice.action == "upgraded" then "" else "Your area: ") .. notice.text,
 			}, toast)
 		end
 

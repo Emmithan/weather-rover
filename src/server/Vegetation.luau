@@ -762,7 +762,7 @@ function Vegetation.start()
 	local manageTimer = MANAGE_EVERY
 
 	-- Pulls a plant out of the ground
-	local function rip(plant)
+	local function rip(plant, power: number?)
 		local model = plant.model
 		if not model or not model.PrimaryPart then
 			return
@@ -804,6 +804,7 @@ function Vegetation.start()
 			extra = rng:NextNumber(2, 14),
 			climb = rng:NextNumber(0.6, 1.2),
 			groundY = plant.base.Position.Y,
+			power = power or 1,
 			spin = Vector3.new(rng:NextNumber(-4, 4), rng:NextNumber(-4, 4), rng:NextNumber(-4, 4)),
 		})
 	end
@@ -812,7 +813,7 @@ function Vegetation.start()
 	local function letGo(item)
 		item.primary.CanCollide = true
 		Debris:AddItem(item.model, FALL_TIME)
-		regrowLater(item.plant, REGROW_TIME)
+		regrowLater(item.plant, REGROW_TIME * (0.6 + item.power))
 	end
 
 	RunService.Heartbeat:Connect(function(dt)
@@ -867,7 +868,7 @@ function Vegetation.start()
 				end)
 
 				for i = 1, math.min(#candidates, RIP_PER_TICK, MAX_AIRBORNE - #airborne) do
-					rip(candidates[i].plant)
+					rip(candidates[i].plant, ef.power)
 				end
 			end
 		end
