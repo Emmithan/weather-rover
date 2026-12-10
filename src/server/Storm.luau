@@ -28,10 +28,10 @@ local function intensityOfStorm(position: Vector3, storm): number
 end
 
 -- Testing helpers
-local FORCE_TYPE = "supercell"--nil -- set to a storm kind (like "supercell" or "thundershower") to always get that kind of its group
-local TORNADO_CHANCE_SCALE = 10--1 -- multiplies every type's tornado chance (set to 10 to guarantee tornadoes while testing)
-local FORCE_SCENARIO = "normal"--nil -- "falseAlarm", "missed", "normal", "short", "late" or "none": forces how warnings treat severe storms
-local FORCE_EF = 5--nil -- set to 0 through 5 to give every tornado that rating (or, from the Command Bar: game.ReplicatedStorage:SetAttribute("ForceEF", 4))
+local FORCE_TYPE = nil -- set to a storm kind (like "supercell" or "thundershower") to always get that kind of its group
+local TORNADO_CHANCE_SCALE = 1 -- multiplies every type's tornado chance (set to 10 to guarantee tornadoes while testing)
+local FORCE_SCENARIO = nil -- "falseAlarm", "missed", "normal", "short", "late" or "none": forces how warnings treat severe storms
+local FORCE_EF = nil -- set to 0 through 5 to give every tornado that rating (or, from the Command Bar: game.ReplicatedStorage:SetAttribute("ForceEF", 4))
 local SEVERE_ENABLED = true -- turn off to test showers alone
 local SHOWERS_ENABLED = true -- turn off to test severe storms alone
 local TIME_SCALE = 1 -- multiplies the waits between new storms (0.2 = five times faster)
