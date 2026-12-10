@@ -1,3 +1,4 @@
+local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local EFScale = require(ReplicatedStorage.Shared.EFScale)
@@ -15,14 +16,76 @@ local LIFETIME = 240 -- seconds a mark lasts (scaled up for stronger tornadoes)
 local FADE_TIME = 18 -- seconds a mark takes to fade out at the end
 local FADE_LEVELS = { 0.3, 0.6, 0.85 }
 
+-- The path tracks the minimap draws and surveyors follow
+local TRACK_STEP = 30 -- studs between points along a track
+local MAX_TRACKS = 6 -- the oldest path is dropped when there are more
+local MAX_TRACK_POINTS = 60 -- longest a path can be, in points
+local STALE_AFTER = 25 -- seconds without the tornado before an unfinished track is closed anyway
+local PUBLISH_EVERY = 1 -- how often changes are shared with the players
+
 local folder: Folder
 local entries = {}
+
+-- Every tornado path on the map: { id, sid, ef, mph, half, pts, live, rated, expires, lastSeen }
+DamagePaths.tracks = {}
+local tracks = DamagePaths.tracks
+local nextTrackId = 1
+local trackDirty = true
+local lastPublish = 0
+
+local function publishTracks()
+	local out = table.create(#tracks)
+	for _, t in tracks do
+		table.insert(out, {
+			id = t.id,
+			sid = t.sid,
+			w = math.floor(t.half + 0.5),
+			p = t.pts,
+			live = if t.live then true else nil,
+			ef = if t.rated then t.ef else nil, -- the rating stays secret until the tornado has lifted
+			ex = if t.expires then math.floor(t.expires * 10 + 0.5) / 10 else nil,
+		})
+	end
+	ReplicatedStorage:SetAttribute("DamageTracks", HttpService:JSONEncode(out))
+end
 
 function DamagePaths.clear()
 	for _, entry in entries do
 		entry.part:Destroy()
 	end
 	table.clear(entries)
+	table.clear(tracks)
+	trackDirty = true
+end
+
+-- A finished tornado's path is rated and starts its countdown to disappearing
+local function finalize(t, s)
+	if not t.live then
+		return
+	end
+	t.live = false
+	t.rated = true
+
+	if s then
+		t.ef = math.clamp(math.floor(s.ef or t.ef), 0, 5)
+		t.mph = s.peakMph or t.mph
+
+		-- Close the line at the point where the tornado lifted
+		local n = #t.pts
+		if s.rotPos and n >= 2 and #t.pts // 2 < MAX_TRACK_POINTS then
+			local x, z = math.floor(s.rotPos.X + 0.5), math.floor(s.rotPos.Z + 0.5)
+			local dx, dz = x - t.pts[n - 1], z - t.pts[n]
+			if dx * dx + dz * dz >= 64 then
+				table.insert(t.pts, x)
+				table.insert(t.pts, z)
+			end
+		end
+	end
+
+	local ef = EFScale.get(t.ef)
+	t.expires = workspace:GetServerTimeNow() + LIFETIME * (0.6 + 0.8 * ef.power) * 0.9
+	trackDirty = true
+	print(string.format("[DamagePaths] EF%d path closed: %d points", t.ef, #t.pts // 2))
 end
 
 function DamagePaths.start()
@@ -124,6 +187,65 @@ function DamagePaths.start()
 		end
 	end
 
+	-- The track for a tornado: started the first time it's on the ground, then extended as it travels
+	local function trackFor(s)
+		for _, t in tracks do
+			if t.live and t.sid == s.id then
+				return t
+			end
+		end
+
+		local ef = EFScale.get(s.ef)
+		local t = {
+			id = nextTrackId,
+			sid = s.id,
+			ef = math.clamp(math.floor(s.ef or 0), 0, 5),
+			mph = s.peakMph,
+			half = ef.radius * SWATH + SWATH_PAD,
+			pts = {},
+			live = true,
+			rated = false,
+			expires = nil,
+			lastSeen = os.clock(),
+		}
+		nextTrackId += 1
+		table.insert(tracks, t)
+		while #tracks > MAX_TRACKS do
+			table.remove(tracks, 1)
+		end
+		trackDirty = true
+		return t
+	end
+
+	local function extend(t, x: number, z: number)
+		local n = #t.pts
+		if n >= MAX_TRACK_POINTS * 2 then
+			return
+		end
+
+		local rx, rz = math.floor(x + 0.5), math.floor(z + 0.5)
+		if n > 0 then
+			local dx, dz = rx - t.pts[n - 1], rz - t.pts[n]
+			if dx * dx + dz * dz < TRACK_STEP * TRACK_STEP then
+				return
+			end
+		end
+		table.insert(t.pts, rx)
+		table.insert(t.pts, rz)
+		trackDirty = true
+	end
+
+	-- A tornado that lifts is rated, and its path is finished
+	Storm.Rated.Event:Connect(function(s)
+		for _, t in tracks do
+			if t.live and t.sid == s.id then
+				finalize(t, s)
+			end
+		end
+	end)
+
+	publishTracks()
+
 	local last: Vector3? = nil
 	local lastId = 0
 
@@ -140,6 +262,12 @@ function DamagePaths.start()
 					last, lastId = nil, s.id
 				end
 
+				-- The line for the minimap
+				local track = trackFor(s)
+				track.lastSeen = now
+				extend(track, position.X, position.Z)
+
+				-- The scars and rubble on the ground
 				if last then
 					local distance = (position - last).Magnitude
 					if distance >= STEP then
@@ -172,6 +300,25 @@ function DamagePaths.start()
 						entry.part.Transparency = FADE_LEVELS[stage]
 					end
 				end
+			end
+
+			-- Paths: close any that were left unfinished, drop the ones that have run out, and share changes
+			local serverNow = workspace:GetServerTimeNow()
+			for index = #tracks, 1, -1 do
+				local t = tracks[index]
+				if t.live and now - t.lastSeen > STALE_AFTER then
+					finalize(t, nil)
+				end
+				if t.expires and serverNow >= t.expires then
+					table.remove(tracks, index)
+					trackDirty = true
+				end
+			end
+
+			if trackDirty and now - lastPublish >= PUBLISH_EVERY then
+				trackDirty = false
+				lastPublish = now
+				publishTracks()
 			end
 		end
 	end)

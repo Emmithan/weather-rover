@@ -13,6 +13,7 @@ local Storm = require(script.Storm)
 local Warnings = require(script.Warnings)
 local TornadoData = require(script.TornadoData)
 local DamagePaths = require(script.DamagePaths)
+local DamageSurvey = require(script.DamageSurvey)
 local Hull = require(script.Hull)
 local Recovery = require(script.Recovery)
 local Sites = require(script.Sites)
@@ -50,6 +51,7 @@ Storm.start()
 Warnings.start()
 TornadoData.start()
 DamagePaths.start()
+DamageSurvey.start()
 
 local roverOf: { [Player]: Model } = {}
 local slotOf: { [Player]: number } = {}
