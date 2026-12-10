@@ -2,6 +2,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
+local EFScale = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("EFScale"))
+
 local Journal = {}
 
 local COLORS = {
@@ -37,12 +39,24 @@ local function clockText(clock: number): string
 	return string.format("%02d:%02d", hours, minutes)
 end
 
+-- Turns a saved time (seconds since 1970, UTC) into a date in the player's own time zone
+local function dateText(t: number): string
+	if t <= 0 then
+		return "date unknown"
+	end
+	local ok, text = pcall(function()
+		return os.date("%b %d, %Y", t)
+	end)
+	return if ok and text then text else "date unknown"
+end
+
 function Journal.start()
 	local player = Players.LocalPlayer
 	local getJournal = ReplicatedStorage:WaitForChild("GetJournal")
 	local readingEvent = ReplicatedStorage:WaitForChild("ReadingCollected")
 
 	local entries = {}
+	local surveys = {}
 	local tab = "log"
 	local stale = true
 
@@ -108,8 +122,19 @@ function Journal.start()
 	}, window)
 	new("UICorner", { CornerRadius = UDim.new(0, 6) }, logTab)
 
-	local patternsTab = new("TextButton", {
+	local surveysTab = new("TextButton", {
 		Position = UDim2.fromOffset(148, 48),
+		Size = UDim2.fromOffset(120, 30),
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamBold,
+		TextSize = 14,
+		TextColor3 = Color3.new(1, 1, 1),
+		Text = "SURVEYS",
+	}, window)
+	new("UICorner", { CornerRadius = UDim.new(0, 6) }, surveysTab)
+
+	local patternsTab = new("TextButton", {
+		Position = UDim2.fromOffset(276, 48),
 		Size = UDim2.fromOffset(120, 30),
 		BorderSizePixel = 0,
 		Font = Enum.Font.GothamBold,
@@ -216,6 +241,110 @@ function Journal.start()
 				TextColor3 = COLORS[entry.cond],
 				TextXAlignment = Enum.TextXAlignment.Right,
 				Text = string.upper(NAMES[entry.cond]),
+			}, row)
+		end
+	end
+
+	local function buildSurveys()
+		if #surveys == 0 then
+			new("TextLabel", {
+				BackgroundTransparency = 1,
+				Size = UDim2.fromScale(1, 1),
+				Font = Enum.Font.GothamMedium,
+				TextSize = 16,
+				TextColor3 = MUTED,
+				TextWrapped = true,
+				Text = "No surveys yet.\nAfter a tornado lifts, drive along its path to survey the damage.",
+			}, content)
+			return
+		end
+
+		-- A summary of everything you've surveyed
+		local total, strongest = 0, -1
+		for _, entry in surveys do
+			total += entry.pay
+			strongest = math.max(strongest, entry.ef)
+		end
+		new("TextLabel", {
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, 20),
+			Font = Enum.Font.GothamBold,
+			TextSize = 13,
+			TextColor3 = CYAN,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Text = string.format("%d surveys  -  %d credits earned  -  strongest: EF%d", #surveys, total, strongest),
+		}, content)
+
+		local list = new("ScrollingFrame", {
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(0, 26),
+			Size = UDim2.new(1, 0, 1, -26),
+			BorderSizePixel = 0,
+			ScrollBarThickness = 6,
+			CanvasSize = UDim2.new(),
+			AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		}, content)
+		new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+
+		for i = #surveys, 1, -1 do
+			local entry = surveys[i]
+			local info = EFScale.get(entry.ef)
+
+			local row = new("Frame", {
+				LayoutOrder = #surveys - i,
+				Size = UDim2.new(1, -10, 0, 52),
+				BackgroundColor3 = ROW,
+				BorderSizePixel = 0,
+			}, list)
+			new("UICorner", { CornerRadius = UDim.new(0, 6) }, row)
+			new("Frame", { Size = UDim2.new(0, 5, 1, 0), BackgroundColor3 = info.color, BorderSizePixel = 0 }, row)
+
+			new("TextLabel", {
+				BackgroundTransparency = 1,
+				Position = UDim2.fromOffset(16, 6),
+				Size = UDim2.fromOffset(300, 18),
+				Font = Enum.Font.GothamBold,
+				TextSize = 14,
+				TextColor3 = info.color,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				Text = info.name .. " TORNADO SURVEY",
+			}, row)
+			new("TextLabel", {
+				BackgroundTransparency = 1,
+				Position = UDim2.fromOffset(16, 28),
+				Size = UDim2.new(1, -150, 0, 18),
+				Font = Enum.Font.Gotham,
+				TextSize = 13,
+				TextColor3 = Color3.fromRGB(190, 200, 210),
+				TextXAlignment = Enum.TextXAlignment.Left,
+				Text = string.format(
+					"%d studs long  |  %d wide%s",
+					entry.len,
+					entry.w,
+					if entry.mph then string.format("  |  %d mph", math.floor(entry.mph + 0.5)) else ""
+				),
+			}, row)
+			new("TextLabel", {
+				BackgroundTransparency = 1,
+				AnchorPoint = Vector2.new(1, 0),
+				Position = UDim2.new(1, -12, 0, 6),
+				Size = UDim2.fromOffset(130, 18),
+				Font = Enum.Font.GothamBold,
+				TextSize = 13,
+				TextColor3 = CYAN,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				Text = string.format("+%d credits", entry.pay),
+			}, row)
+			new("TextLabel", {
+				BackgroundTransparency = 1,
+				AnchorPoint = Vector2.new(1, 0),
+				Position = UDim2.new(1, -12, 0, 28),
+				Size = UDim2.fromOffset(130, 18),
+				Font = Enum.Font.Gotham,
+				TextSize = 12,
+				TextColor3 = MUTED,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				Text = dateText(entry.t),
 			}, row)
 		end
 	end
@@ -344,13 +473,21 @@ function Journal.start()
 
 	local function refresh()
 		stale = false
-		countLabel.Text = string.format("%d reading%s", #entries, if #entries == 1 then "" else "s")
-		logTab.BackgroundColor3 = if tab == "log" then Color3.fromRGB(0, 150, 190) else Color3.fromRGB(45, 55, 70)
-		patternsTab.BackgroundColor3 = if tab == "patterns" then Color3.fromRGB(0, 150, 190) else Color3.fromRGB(45, 55, 70)
+		countLabel.Text = if tab == "surveys"
+			then string.format("%d survey%s", #surveys, if #surveys == 1 then "" else "s")
+			else string.format("%d reading%s", #entries, if #entries == 1 then "" else "s")
+
+		local active = Color3.fromRGB(0, 150, 190)
+		local idle = Color3.fromRGB(45, 55, 70)
+		logTab.BackgroundColor3 = if tab == "log" then active else idle
+		surveysTab.BackgroundColor3 = if tab == "surveys" then active else idle
+		patternsTab.BackgroundColor3 = if tab == "patterns" then active else idle
 
 		clearContent()
 		if tab == "log" then
 			buildLog()
+		elseif tab == "surveys" then
+			buildSurveys()
 		else
 			buildPatterns()
 		end
@@ -365,6 +502,10 @@ function Journal.start()
 
 	logTab.Activated:Connect(function()
 		tab = "log"
+		refresh()
+	end)
+	surveysTab.Activated:Connect(function()
+		tab = "surveys"
 		refresh()
 	end)
 	patternsTab.Activated:Connect(function()
@@ -442,6 +583,51 @@ function Journal.start()
 				end
 			end
 		end)
+	end)
+
+		-- A completed survey shows up as soon as it's paid
+	task.spawn(function()
+		local surveyReport = ReplicatedStorage:WaitForChild("SurveyReport")
+		surveyReport.OnClientEvent:Connect(function(r)
+			if r.kind == "complete" then
+				table.insert(surveys, {
+					t = r.t or os.time(),
+					ef = r.ef,
+					len = r.length,
+					w = r.width,
+					mph = r.mph,
+					pay = r.credits,
+				})
+				stale = true
+				if window.Visible then
+					refresh()
+				end
+			end
+		end)
+	end)
+
+	-- Load the saved surveys (the server answers nothing until the player's data has loaded)
+	task.spawn(function()
+		local getSurveys = ReplicatedStorage:WaitForChild("GetSurveys")
+		for _ = 1, 30 do
+			local ok, saved = pcall(function()
+				return getSurveys:InvokeServer()
+			end)
+			if ok and saved then
+				-- Surveys finished while we were loading stay at the end
+				local fresh = surveys
+				surveys = saved
+				for _, entry in fresh do
+					table.insert(surveys, entry)
+				end
+				stale = true
+				if window.Visible then
+					refresh()
+				end
+				return
+			end
+			task.wait(1)
+		end
 	end)
 
 	refresh()

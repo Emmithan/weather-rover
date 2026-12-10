@@ -9,6 +9,7 @@ local Progress = {}
 local STORE_NAME = "RoverProgress_v1"
 local AUTOSAVE_EVERY = 90 -- seconds
 local MAX_JOURNAL = 150 -- readings kept per player (oldest are dropped first)
+local MAX_SURVEYS = 60 -- completed surveys kept per player (oldest are dropped first)
 
 -- Survey payouts
 local BASE_POINTS = 10
@@ -58,6 +59,22 @@ local function cleanEntry(entry)
 	}
 end
 
+-- Checks one saved survey entry and returns a clean copy, or nil if it's damaged
+local function cleanSurvey(entry)
+	if type(entry) ~= "table" or type(entry.ef) ~= "number" or type(entry.len) ~= "number" then
+		return nil
+	end
+
+	return {
+		t = if type(entry.t) == "number" then entry.t else 0,
+		ef = math.clamp(math.floor(entry.ef), 0, 5),
+		len = math.max(math.floor(entry.len), 0),
+		w = if type(entry.w) == "number" then math.max(math.floor(entry.w), 0) else 0,
+		mph = if type(entry.mph) == "number" then entry.mph else nil,
+		pay = if type(entry.pay) == "number" then math.floor(entry.pay) else 0,
+	}
+end
+
 -- Copies a profile onto the player as attributes, so the client and other scripts can read it
 local function publish(player: Player, profile)
 	player:SetAttribute("Credits", profile.credits)
@@ -77,6 +94,7 @@ local function load(player: Player)
 		speed = 0,
 		radar = 0,
 		journal = {},
+		surveys = {},
 		canSave = false,
 		dirty = false,
 	}
@@ -109,6 +127,19 @@ local function load(player: Player)
 					table.remove(profile.journal, 1)
 				end
 			end
+			
+			if type(saved.surveys) == "table" then
+				for _, entry in saved.surveys do
+					local clean = cleanSurvey(entry)
+					if clean then
+						table.insert(profile.surveys, clean)
+					end
+				end
+				while #profile.surveys > MAX_SURVEYS do
+					table.remove(profile.surveys, 1)
+				end
+			end
+
 		end
 	else
 		-- Never save over real data when the load failed
@@ -136,6 +167,7 @@ local function save(player: Player)
 			speed = profile.speed,
 			radar = profile.radar,
 			journal = profile.journal,
+			surveys = profile.surveys,
 		})
 	end)
 
@@ -161,6 +193,29 @@ function Progress.award(player: Player, reading): number
 	profile.dirty = true
 	publish(player, profile)
 	return points
+end
+
+-- Saves a completed damage survey, and returns the entry that was stored
+function Progress.recordSurvey(player: Player, ef: number, length: number, width: number, mph: number?, credits: number)
+	local profile = profiles[player]
+	if not profile then
+		return nil
+	end
+
+	local entry = {
+		t = os.time(),
+		ef = math.clamp(math.floor(ef), 0, 5),
+		len = math.floor(length),
+		w = math.floor(width),
+		mph = if mph then round1(mph) else nil,
+		pay = math.floor(credits),
+	}
+	table.insert(profile.surveys, entry)
+	while #profile.surveys > MAX_SURVEYS do
+		table.remove(profile.surveys, 1)
+	end
+	profile.dirty = true
+	return entry
 end
 
 -- Adds credits straight to a player (tornado data is paid this way)
@@ -246,6 +301,15 @@ function Progress.start()
 		return profile and profile.journal
 	end
 	getJournal.Parent = ReplicatedStorage
+	
+	-- The Journal asks for the saved surveys when it opens (nothing comes back until the player's data has loaded)
+	local getSurveys = Instance.new("RemoteFunction")
+	getSurveys.Name = "GetSurveys"
+	getSurveys.OnServerInvoke = function(player: Player)
+		local profile = profiles[player]
+		return profile and profile.surveys
+	end
+	getSurveys.Parent = ReplicatedStorage
 
 	Players.PlayerAdded:Connect(function(player)
 		task.spawn(load, player)

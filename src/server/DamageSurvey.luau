@@ -29,6 +29,8 @@ function DamageSurvey.start()
 	local function complete(player: Player, track, total: number)
 		local credits = (PAY[track.ef] or PAY[0]) + PER_CHECKPOINT * total
 		Progress.grant(player, credits)
+		local length = DamageTracks.pathLength(track.pts)
+		local entry = Progress.recordSurvey(player, track.ef, length, track.half * 2, track.mph, credits)
 
 		report:FireClient(player, {
 			kind = "complete",
@@ -38,6 +40,7 @@ function DamageSurvey.start()
 			length = math.floor(DamageTracks.pathLength(track.pts) + 0.5),
 			width = math.floor(track.half * 2 + 0.5),
 			mph = if track.mph then math.floor(track.mph + 0.5) else nil,
+			t = entry and entry.t or os.time(),
 		})
 		print(string.format("[DamageSurvey] %s completed the survey of an EF%d path (+%d credits)", player.Name, track.ef, credits))
 	end
