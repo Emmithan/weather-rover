@@ -17,6 +17,8 @@ local LEVELS = { 8, 22, 56, 114 } -- studs per cell at each zoom level (press M)
 
 local RADAR_CELLS = 28 -- radar resolution: cells per side (lower is cheaper)
 local RADAR_RATE = 8 -- radar refreshes per second
+local COUPLET_MIN = 30 -- the couplet readout shows once the inbound-to-outbound jump reaches this many mph
+local COUPLET_STRONG = 110 -- ...and turns red at this one
 
 local CYAN = Color3.fromRGB(0, 220, 255)
 local DARK = Color3.fromRGB(15, 20, 28)
@@ -24,6 +26,9 @@ local OUTLINE = Color3.fromRGB(10, 14, 20)
 local GRAY = Color3.fromRGB(110, 118, 128)
 local STORM = Color3.fromRGB(255, 110, 70)
 local VOID = Color3.fromRGB(18, 22, 28)
+
+-- The three radar views (press V)
+local MODES = { "REFLECTIVITY", "VELOCITY", "STORM-REL VEL" }
 
 -- Radar colors by reflectivity (dBZ). Each color starts at its number, like a real radar display.
 local RAMP = {
@@ -36,6 +41,21 @@ local RAMP = {
 	{ 58, Color3.fromRGB(170, 0, 0) },
 	{ 65, Color3.fromRGB(240, 0, 240) },
 	{ 72, Color3.fromRGB(255, 255, 255) },
+}
+
+-- Doppler colors by velocity (mph). Negative = moving toward the radar (greens), positive = moving away (reds).
+local VELOCITY_STOPS = {
+	{ -130, Color3.fromRGB(130, 255, 235) },
+	{ -90, Color3.fromRGB(0, 255, 110) },
+	{ -50, Color3.fromRGB(0, 205, 60) },
+	{ -20, Color3.fromRGB(0, 140, 50) },
+	{ -5, Color3.fromRGB(70, 110, 80) },
+	{ 0, Color3.fromRGB(120, 120, 120) },
+	{ 5, Color3.fromRGB(130, 85, 85) },
+	{ 20, Color3.fromRGB(170, 40, 40) },
+	{ 50, Color3.fromRGB(235, 45, 30) },
+	{ 90, Color3.fromRGB(255, 130, 130) },
+	{ 130, Color3.fromRGB(255, 225, 245) },
 }
 
 -- Makes an instance, sets its properties, and parents it
@@ -59,6 +79,26 @@ local function radarColor(dbz: number): Color3?
 		end
 	end
 	return color
+end
+
+-- The Doppler color for a velocity, blended smoothly between the stops
+local function velocityColor(velocity: number): Color3
+	local first = VELOCITY_STOPS[1]
+	local last = VELOCITY_STOPS[#VELOCITY_STOPS]
+	if velocity <= first[1] then
+		return first[2]
+	elseif velocity >= last[1] then
+		return last[2]
+	end
+
+	for i = 2, #VELOCITY_STOPS do
+		local b = VELOCITY_STOPS[i]
+		if velocity <= b[1] then
+			local a = VELOCITY_STOPS[i - 1]
+			return a[2]:Lerp(b[2], (velocity - a[1]) / (b[1] - a[1]))
+		end
+	end
+	return last[2]
 end
 
 function Minimap.start()
@@ -94,6 +134,10 @@ function Minimap.start()
 	local cell = LEVELS[1]
 	local px = MAP_PIXELS / (VIEW_CELLS * cell) -- screen pixels per stud
 
+	-- Radar view state
+	local mode = 1
+	local radarTimer = 0
+
 	-- The whole map, sized for the current zoom. It slides under the clip window.
 	local content = new("Frame", {
 		BackgroundTransparency = 1,
@@ -114,13 +158,16 @@ function Minimap.start()
 			}, content)
 			table.insert(cells, {
 				frame = radarCell,
+				row = row,
+				col = col,
 				u = (col - 0.5) / RADAR_CELLS * 2 - 1, -- -1 to 1 across the radar
 				v = (row - 0.5) / RADAR_CELLS * 2 - 1,
+				vr = nil, -- the velocity toward or away from you, in velocity views
 			})
 		end
 	end
 
-	-- Marks the tornado on the radar: a pulsing ring over the debris signature
+	-- Marks the tornado on the radar: a pulsing ring over the debris signature (reflectivity view)
 	local debrisRing = new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Size = UDim2.fromOffset(16, 16),
@@ -185,7 +232,7 @@ function Minimap.start()
 		end
 	end)
 
-	-- Your rover: a needle that rotates around the center of the map
+	-- Your rover: a needle that rotates around the center of the map (it's also where the Doppler radar sits)
 	local needle = new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
@@ -259,8 +306,37 @@ function Minimap.start()
 		ZIndex = 8,
 	}, clip)
 
-	-- dBZ legend, shown while a storm is on the radar
-	local legend = new("Frame", {
+	-- Which radar view is showing
+	local modeLabel = new("TextLabel", {
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(4, 2),
+		Size = UDim2.fromOffset(120, 12),
+		Font = Enum.Font.GothamBold,
+		TextSize = 10,
+		TextColor3 = CYAN,
+		TextStrokeTransparency = 0.3,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = MODES[1] .. " [V]",
+		ZIndex = 8,
+	}, clip)
+
+	-- The strongest inbound-to-outbound jump on the radar (a sign of rotation)
+	local shearLabel = new("TextLabel", {
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 4, 1, -15),
+		Size = UDim2.fromOffset(120, 12),
+		Font = Enum.Font.GothamBold,
+		TextSize = 10,
+		TextColor3 = Color3.fromRGB(255, 190, 60),
+		TextStrokeTransparency = 0.3,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = "",
+		ZIndex = 8,
+	}, clip)
+
+	-- dBZ legend, shown with the reflectivity view while a storm is on the radar
+	local refLegend = new("Frame", {
 		AnchorPoint = Vector2.new(1, 1),
 		Position = UDim2.new(1, -4, 1, -4),
 		Size = UDim2.fromOffset(34, #RAMP * 7 + 14),
@@ -277,7 +353,7 @@ function Minimap.start()
 		TextStrokeTransparency = 0.3,
 		Text = "dBZ",
 		ZIndex = 8,
-	}, legend)
+	}, refLegend)
 	for index, step in RAMP do
 		local y = 14 + (#RAMP - index) * 7
 		new("Frame", {
@@ -286,7 +362,7 @@ function Minimap.start()
 			BackgroundColor3 = step[2],
 			BorderSizePixel = 0,
 			ZIndex = 8,
-		}, legend)
+		}, refLegend)
 		if index == 1 or index == 4 or index == 6 or index == 8 then
 			new("TextLabel", {
 				BackgroundTransparency = 1,
@@ -299,7 +375,55 @@ function Minimap.start()
 				TextXAlignment = Enum.TextXAlignment.Right,
 				Text = tostring(step[1]),
 				ZIndex = 8,
-			}, legend)
+			}, refLegend)
+		end
+	end
+
+	-- Velocity legend, shown with the Doppler views: red moves away from you, green moves toward you
+	local VEL_SWATCHES = 11
+	local velLegend = new("Frame", {
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -4, 1, -4),
+		Size = UDim2.fromOffset(40, VEL_SWATCHES * 7 + 14),
+		BackgroundTransparency = 1,
+		Visible = false,
+		ZIndex = 8,
+	}, clip)
+	new("TextLabel", {
+		BackgroundTransparency = 1,
+		Size = UDim2.fromOffset(40, 12),
+		Font = Enum.Font.GothamBold,
+		TextSize = 10,
+		TextColor3 = Color3.new(1, 1, 1),
+		TextStrokeTransparency = 0.3,
+		Text = "mph",
+		ZIndex = 8,
+	}, velLegend)
+	for k = 1, VEL_SWATCHES do
+		local value = 120 - (k - 1) * 24 -- 120 at the top (moving away) down to -120 (moving toward you)
+		local y = 14 + (k - 1) * 7
+		new("Frame", {
+			Position = UDim2.fromOffset(30, y),
+			Size = UDim2.fromOffset(10, 7),
+			BackgroundColor3 = velocityColor(value),
+			BorderSizePixel = 0,
+			ZIndex = 8,
+		}, velLegend)
+
+		local text = if k == 1 then "OUT" elseif k == (VEL_SWATCHES + 1) / 2 then "0" elseif k == VEL_SWATCHES then "IN" else nil
+		if text then
+			new("TextLabel", {
+				BackgroundTransparency = 1,
+				Position = UDim2.fromOffset(0, y - 2),
+				Size = UDim2.fromOffset(28, 10),
+				Font = Enum.Font.Gotham,
+				TextSize = 9,
+				TextColor3 = Color3.new(1, 1, 1),
+				TextStrokeTransparency = 0.3,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				Text = text,
+				ZIndex = 8,
+			}, velLegend)
 		end
 	end
 
@@ -405,7 +529,7 @@ function Minimap.start()
 		end
 	end
 
-	-- Samples the storm's reflectivity across the area the map shows, and colors the radar cells
+	-- Samples the storm across the area the map shows, and colors the radar cells
 	local radarShown = false
 
 	local function hideRadar()
@@ -413,48 +537,109 @@ function Minimap.start()
 			radarShown = false
 			for _, radarCell in cells do
 				radarCell.frame.Visible = false
+				radarCell.vr = nil
 			end
 		end
+		shearLabel.Text = ""
 	end
 
 	local function updateRadar(storm, active: boolean, position: Vector3)
-		legend.Visible = active
+		local velocityMode = mode ~= 1
+		refLegend.Visible = active and not velocityMode
+		velLegend.Visible = active and velocityMode
+
 		if not active then
 			hideRadar()
 			return
 		end
 
+		radarShown = true
+
 		-- The radar covers what the map is showing, so it gets sharper as you zoom in
 		local reach = VIEW_CELLS * cell / 2 * 1.1
-
-		radarShown = true
 		local cellSize = reach * 2 / RADAR_CELLS / size * 1.08 -- a little overlap hides gaps
+		local srm = mode == 3
 
 		for _, radarCell in cells do
 			local x = position.X + radarCell.u * reach
 			local z = position.Z + radarCell.v * reach
-			local dbz = StormInfo.reflectivity(Vector3.new(x, 0, z), storm)
-			local color = radarColor(dbz)
+			local point = Vector3.new(x, 0, z)
+			local color, transparency = nil, 0.1
+			radarCell.vr = nil
+
+			if velocityMode then
+				-- Doppler only sees the part of the wind moving toward or away from the radar (your rover)
+				if StormInfo.intensityAt(point, storm) > 0.04 then
+					local away = Vector3.new(x - position.X, 0, z - position.Z)
+					if away.Magnitude > 4 then
+						local vr = StormInfo.windAt(point, storm, srm):Dot(away.Unit)
+						radarCell.vr = vr
+						color = velocityColor(vr)
+					end
+				end
+			else
+				local dbz = StormInfo.reflectivity(point, storm)
+				color = radarColor(dbz)
+				transparency = if dbz < 20 then 0.45 elseif dbz < 35 then 0.25 else 0.08
+			end
 
 			if color then
 				radarCell.frame.Visible = true
 				radarCell.frame.Position = UDim2.fromScale((x + half) / size, (z + half) / size)
 				radarCell.frame.Size = UDim2.fromScale(cellSize, cellSize)
 				radarCell.frame.BackgroundColor3 = color
-				radarCell.frame.BackgroundTransparency = if dbz < 20 then 0.45 elseif dbz < 35 then 0.25 else 0.08
+				radarCell.frame.BackgroundTransparency = transparency
 			else
 				radarCell.frame.Visible = false
 			end
 		end
+
+		-- Rotation shows up as inbound and outbound winds side by side: find the strongest such pair
+		if velocityMode then
+			local best = 0
+			for index, radarCell in cells do
+				local a = radarCell.vr
+				if a then
+					if radarCell.col < RADAR_CELLS then
+						local b = cells[index + 1].vr
+						if b and a * b < 0 then
+							best = math.max(best, math.abs(a - b))
+						end
+					end
+					if radarCell.row < RADAR_CELLS then
+						local b = cells[index + RADAR_CELLS].vr
+						if b and a * b < 0 then
+							best = math.max(best, math.abs(a - b))
+						end
+					end
+				end
+			end
+
+			if best >= COUPLET_MIN then
+				shearLabel.Text = string.format("COUPLET %d mph", math.floor(best + 0.5))
+				shearLabel.TextColor3 = if best >= COUPLET_STRONG then Color3.fromRGB(255, 90, 80) else Color3.fromRGB(255, 190, 60)
+			else
+				shearLabel.Text = ""
+			end
+		else
+			shearLabel.Text = ""
+		end
 	end
 
 	UserInputService.InputBegan:Connect(function(input, processed)
-		if not processed and input.KeyCode == Enum.KeyCode.M then
+		if processed then
+			return
+		end
+
+		if input.KeyCode == Enum.KeyCode.M then
 			wantedLevel = wantedLevel % #LEVELS + 1
+		elseif input.KeyCode == Enum.KeyCode.V then
+			mode = mode % #MODES + 1
+			modeLabel.Text = MODES[mode] .. " [V]"
+			radarTimer = 1 -- redraw the radar right away
+			hideRadar()
 		end
 	end)
-
-	local radarTimer = 0
 
 	RunService.RenderStepped:Connect(function(dt)
 		if not builtSites and MapData.sitesReady then
@@ -501,9 +686,9 @@ function Minimap.start()
 			updateRadar(storm, active, position)
 		end
 
-		-- Tornado ring
+		-- Tornado ring (it's part of the reflectivity picture)
 		local tornado = StormInfo.tornado()
-		debrisRing.Visible = tornado.strength > 0.3
+		debrisRing.Visible = mode == 1 and tornado.strength > 0.3
 		if debrisRing.Visible then
 			debrisRing.Position = UDim2.fromScale((tornado.position.X + half) / size, (tornado.position.Z + half) / size)
 			local pulse = 18 + math.sin(os.clock() * 6) * 3

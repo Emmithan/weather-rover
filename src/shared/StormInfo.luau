@@ -791,6 +791,84 @@ function StormInfo.zones(position: Vector3, storm)
 	return result
 end
 
+-- The wind field the Doppler radar sees. Speeds are in mph, and the vector is (x = east, z = south).
+local WIND_BACKGROUND = 30 -- the steady wind inside a storm, blowing the way it travels
+local GUST_MPH = 40 -- how hard a gust front surges (squall lines multiply this)
+local MESO_MPH = 55 -- peak rotation speed of a supercell's mesocyclone
+local MESO_CORE = 0.5 -- where that rotation peaks, as a fraction of the updraft's radius
+local RADAR_MIN_CORE = 16 -- a tornado's vortex shows at least this wide on radar, however slim it is on the ground
+
+-- A rotating wind field around a point. It peaks at core studs from the middle, and fades beyond reach * core.
+-- It turns clockwise seen from above, the same way the funnel does.
+local function vortex(offset: Vector3, core: number, peak: number, reach: number): Vector3
+	local d = offset.Magnitude
+	if d < 0.5 or d > core * reach then
+		return Vector3.zero
+	end
+	local profile = if d <= core then d / core else (core / d) ^ 0.9
+	local fade = smooth((1 - d / (core * reach)) * 4)
+	return Vector3.new(-offset.Z, 0, offset.X) / d * peak * profile * fade
+end
+
+-- The wind one storm puts at a spot. srm leaves out the storm's own steering wind (storm-relative view).
+local function windOf(position: Vector3, s, srm: boolean?): Vector3
+	if s.intensity <= 0.02 then
+		return Vector3.zero
+	end
+
+	local info = TYPES[s.kind] or TYPES.supercell
+	local forward = axes(s)
+	local wind = Vector3.zero
+
+	local overall = intensityOf(position, s)
+	if overall > 0 then
+		if not srm then
+			wind += forward * WIND_BACKGROUND * (info.wind or 1) * overall
+		end
+		if (info.gust or 0) > 0 then
+			wind += forward * GUST_MPH * info.gust * zonesOf(position, s).gust
+		end
+	end
+
+	-- A supercell's mesocyclone: broad rotation around its updraft
+	if info.severe then
+		for _, c in StormInfo.layout(s).updraft do
+			local center = StormInfo.toWorld(s, c.r, c.f)
+			local offset = Vector3.new(position.X - center.X, 0, position.Z - center.Z)
+			wind += vortex(offset, c.rad * MESO_CORE, MESO_MPH * s.intensity * (0.7 + 0.3 * (s.rotation or 0)), 4)
+		end
+	end
+
+	-- The tornado, or the rotation that comes before one (and the weaker rotation of a false alarm)
+	local strength = s.tornadoStrength or 0
+	local rotation = s.rotation or 0
+	if math.max(strength, rotation) > 0.05 and s.rotPos then
+		local ef = EFScale.get(s.ef or 0)
+		local peak = 50 * rotation
+		if strength > 0.05 then
+			peak = math.max(peak, (ef.lo + ef.hi) / 2 * strength ^ 0.8)
+		end
+		local core = math.max(ef.radius * 1.3, RADAR_MIN_CORE)
+		wind += vortex(Vector3.new(position.X - s.rotPos.X, 0, position.Z - s.rotPos.Z), core, peak, 8)
+	end
+
+	return wind
+end
+
+-- The wind at a spot, in mph. With no storm given, every storm on the map adds its own.
+function StormInfo.windAt(position: Vector3, storm, srm: boolean?): Vector3
+	storm = storm or StormInfo.get()
+	if not storm.all then
+		return windOf(position, storm, srm)
+	end
+
+	local total = Vector3.zero
+	for _, s in storm.list do
+		total += windOf(position, s, srm)
+	end
+	return total
+end
+
 -- The tornado being shown right now (the one on the ground, or the strongest rotation)
 function StormInfo.tornado()
 	return {
