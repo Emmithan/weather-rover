@@ -6,6 +6,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local StormInfo = require(Shared:WaitForChild("StormInfo"))
 local WorldGen = require(Shared:WaitForChild("WorldGen"))
+local Detection = require(Shared:WaitForChild("Detection"))
 local MapData = require(script.Parent.MapData)
 
 local Minimap = {}
@@ -177,6 +178,71 @@ function Minimap.start()
 	}, content)
 	new("UICorner", { CornerRadius = UDim.new(1, 0) }, debrisRing)
 	new("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 2 }, debrisRing)
+
+	-- Detection markers: a circle around a mesocyclone, and a triangle on a tornadic vortex signature
+	local MESO_COLORS = { Color3.fromRGB(255, 220, 60), Color3.fromRGB(255, 150, 40), Color3.fromRGB(255, 60, 60) }
+	local TVS_COLOR = Color3.fromRGB(255, 60, 255)
+	local detectMarkers = {} -- storm id -> its markers
+
+	-- A triangle, made from half of a turned square (a frame can't be a triangle by itself)
+	local function makeTriangle(parent: Instance, width: number, lift: number, color: Color3, zindex: number)
+		local box = new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(0.5, 0, 1, -lift),
+			Size = UDim2.fromOffset(width, width / 2),
+			BackgroundTransparency = 1,
+			ClipsDescendants = true,
+			ZIndex = zindex,
+		}, parent)
+		new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 1),
+			Size = UDim2.fromOffset(width / math.sqrt(2), width / math.sqrt(2)),
+			Rotation = 45,
+			BackgroundColor3 = color,
+			BorderSizePixel = 0,
+			ZIndex = zindex,
+		}, box)
+	end
+
+	local function makeDetectMarkers()
+		local circle = new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(24, 24),
+			BackgroundTransparency = 1,
+			Visible = false,
+			ZIndex = 6,
+		}, content)
+		new("UICorner", { CornerRadius = UDim.new(1, 0) }, circle)
+		local stroke = new("UIStroke", { Color = MESO_COLORS[1], Thickness = 2 }, circle)
+
+		local holder = new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(22, 11),
+			BackgroundTransparency = 1,
+			Visible = false,
+			ZIndex = 7,
+		}, content)
+		makeTriangle(holder, 22, 0, OUTLINE, 7)
+		makeTriangle(holder, 14, 2, TVS_COLOR, 8)
+
+		return { mesoFrame = circle, mesoStroke = stroke, mesoPos = nil, tvsFrame = holder, tvsPos = nil }
+	end
+
+	-- What the strongest detections say (bottom left, above the couplet readout)
+	local detectLabel = new("TextLabel", {
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 4, 1, -28),
+		Size = UDim2.fromOffset(172, 12),
+		Font = Enum.Font.GothamBold,
+		TextSize = 10,
+		TextColor3 = Color3.new(1, 1, 1),
+		TextStrokeTransparency = 0.3,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = "",
+		ZIndex = 8,
+	}, clip)
 
 	-- Other players: a dot for each one, with their name when the map is zoomed in close
 	local PLAYER_COLORS = {
@@ -694,6 +760,66 @@ function Minimap.start()
 			local pulse = 18 + math.sin(os.clock() * 6) * 3
 			debrisRing.Size = UDim2.fromOffset(pulse, pulse)
 		end
+
+		-- Mesocyclone circles and tornadic vortex signature triangles
+		Detection.update(dt)
+
+		local bestMeso, bestTvs = nil, nil
+		for id, record in Detection.byStorm do
+			local set = detectMarkers[id]
+			if not set then
+				set = makeDetectMarkers()
+				detectMarkers[id] = set
+			end
+
+			local meso = record.meso
+			set.mesoFrame.Visible = meso ~= nil
+			if meso then
+				local target = Vector2.new(meso.x, meso.z)
+				set.mesoPos = if set.mesoPos then set.mesoPos:Lerp(target, math.min(dt * 4, 1)) else target
+				set.mesoFrame.Position = UDim2.fromScale((set.mesoPos.X + half) / size, (set.mesoPos.Y + half) / size)
+				local d = math.clamp(meso.diameter * px, 18, 46)
+				set.mesoFrame.Size = UDim2.fromOffset(d, d)
+				set.mesoStroke.Color = MESO_COLORS[meso.rank]
+				if not bestMeso or meso.vrot > bestMeso.vrot then
+					bestMeso = meso
+				end
+			else
+				set.mesoPos = nil
+			end
+
+			local tvs = record.tvs
+			set.tvsFrame.Visible = tvs ~= nil
+			if tvs then
+				local target = Vector2.new(tvs.x, tvs.z)
+				set.tvsPos = if set.tvsPos then set.tvsPos:Lerp(target, math.min(dt * 4, 1)) else target
+				set.tvsFrame.Position = UDim2.fromScale((set.tvsPos.X + half) / size, (set.tvsPos.Y + half) / size)
+				if not bestTvs or tvs.vrot > bestTvs.vrot then
+					bestTvs = tvs
+				end
+			else
+				set.tvsPos = nil
+			end
+		end
+
+		-- Markers for storms that are gone
+		for id, set in detectMarkers do
+			if not Detection.byStorm[id] then
+				set.mesoFrame:Destroy()
+				set.tvsFrame:Destroy()
+				detectMarkers[id] = nil
+			end
+		end
+
+		local parts = {}
+		if bestTvs then
+			table.insert(parts, string.format("TVS %d", math.floor(bestTvs.vrot + 0.5)))
+		end
+		if bestMeso then
+			table.insert(parts, string.format("MESO %d %s", math.floor(bestMeso.vrot + 0.5), Detection.RANK_SHORT[bestMeso.rank]))
+		end
+		detectLabel.Text = table.concat(parts, "  ")
+		detectLabel.TextColor3 = if bestTvs then TVS_COLOR elseif bestMeso then MESO_COLORS[bestMeso.rank] else Color3.new(1, 1, 1)
 
 		-- Other players
 		for _, other in Players:GetPlayers() do

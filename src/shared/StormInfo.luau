@@ -811,7 +811,7 @@ local function vortex(offset: Vector3, core: number, peak: number, reach: number
 end
 
 -- The wind one storm puts at a spot. srm leaves out the storm's own steering wind (storm-relative view).
-local function windOf(position: Vector3, s, srm: boolean?): Vector3
+local function windOf(position: Vector3, s, srm: any): Vector3
 	if s.intensity <= 0.02 then
 		return Vector3.zero
 	end
@@ -820,7 +820,7 @@ local function windOf(position: Vector3, s, srm: boolean?): Vector3
 	local forward = axes(s)
 	local wind = Vector3.zero
 
-	local overall = intensityOf(position, s)
+	local overall = if srm == "rot" then 0 else intensityOf(position, s)
 	if overall > 0 then
 		if not srm then
 			wind += forward * WIND_BACKGROUND * (info.wind or 1) * overall
@@ -867,6 +867,12 @@ function StormInfo.windAt(position: Vector3, storm, srm: boolean?): Vector3
 		total += windOf(position, s, srm)
 	end
 	return total
+end
+
+-- Only the rotating part of the wind (a mesocyclone's and a tornado's). The detection scan looks at this,
+-- because real mesocyclone detection filters out straight-line wind too.
+function StormInfo.rotationWindAt(position: Vector3, s): Vector3
+	return windOf(position, s, "rot")
 end
 
 -- The tornado being shown right now (the one on the ground, or the strongest rotation)

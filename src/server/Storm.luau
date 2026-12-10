@@ -28,10 +28,10 @@ local function intensityOfStorm(position: Vector3, storm): number
 end
 
 -- Testing helpers
-local FORCE_TYPE = nil -- set to a storm kind (like "supercell" or "thundershower") to always get that kind of its group
-local TORNADO_CHANCE_SCALE = 1 -- multiplies every type's tornado chance (set to 10 to guarantee tornadoes while testing)
-local FORCE_SCENARIO = nil -- "falseAlarm", "missed", "normal", "short", "late" or "none": forces how warnings treat severe storms
-local FORCE_EF = nil -- set to 0 through 5 to give every tornado that rating (or, from the Command Bar: game.ReplicatedStorage:SetAttribute("ForceEF", 4))
+local FORCE_TYPE = "supercell"--nil -- set to a storm kind (like "supercell" or "thundershower") to always get that kind of its group
+local TORNADO_CHANCE_SCALE = 10--1 -- multiplies every type's tornado chance (set to 10 to guarantee tornadoes while testing)
+local FORCE_SCENARIO = "normal"--nil -- "falseAlarm", "missed", "normal", "short", "late" or "none": forces how warnings treat severe storms
+local FORCE_EF = 5--nil -- set to 0 through 5 to give every tornado that rating (or, from the Command Bar: game.ReplicatedStorage:SetAttribute("ForceEF", 4))
 local SEVERE_ENABLED = true -- turn off to test showers alone
 local SHOWERS_ENABLED = true -- turn off to test severe storms alone
 local TIME_SCALE = 1 -- multiplies the waits between new storms (0.2 = five times faster)
@@ -39,12 +39,12 @@ local TIME_SCALE = 1 -- multiplies the waits between new storms (0.2 = five time
 --   game.ReplicatedStorage:SetAttribute("SpawnStorm", "supercell")
 
 -- Spawning
-local FIRST_STORM_DELAY = math.random(60,120) -- seconds before the first severe storm original=60secs
-local SEVERE_GAP = { 70, 220 } -- random wait between severe storms
-local MAX_SEVERE = 3 -- most severe storms alive at once
+local FIRST_STORM_DELAY = 5--math.random(60,120) -- seconds before the first severe storm original=60secs
+local SEVERE_GAP = { 120, 360 } -- random wait between severe storms
+local MAX_SEVERE = 2 -- most severe storms alive at once
 local FIRST_SHOWER_DELAY = math.random(60,120)
 local SHOWER_GAP = { 60, 180 } --original= 40,160
-local MAX_SHOWERS = 2
+local MAX_SHOWERS = 3
 local BREW_TIME = 45 -- pressure starts falling this many seconds before a severe storm forms
 
 -- A storm forms this far from the player it's aimed at: START_BASE + its radius + speed * START_PER_SPEED
