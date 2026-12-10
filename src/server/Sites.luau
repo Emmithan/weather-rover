@@ -9,6 +9,9 @@ local Upgrades = require(ReplicatedStorage.Shared.Upgrades)
 local Progress = require(script.Parent.Progress)
 local WorldGen = require(ReplicatedStorage.Shared.WorldGen)
 local Climate = require(ReplicatedStorage.Shared.Climate)
+local Sounding = require(ReplicatedStorage.Shared.Sounding)
+local Stations = require(script.Parent.Stations)
+local Balloons = require(script.Parent.Balloons)
 
 local Sites = {}
 
@@ -52,7 +55,7 @@ local SEED = 42 -- change for a different site layout --original seed = 42
 
 local sites = {}
 
--- Builds the beacons. Call this once after the world exists.
+-- Builds the beacons and their weather stations. Call this once after the world exists.
 function Sites.create()
 	local rng = Random.new(SEED)
 	local folder = Instance.new("Folder")
@@ -96,6 +99,9 @@ function Sites.create()
 			glow.Parent = beacon
 
 			table.insert(sites, { id = id, position = Vector3.new(x, ground, z) })
+
+			-- Every site gets a weather station beside it
+			Stations.build(id, Vector3.new(x, ground, z))
 		end
 	end
 
@@ -104,13 +110,53 @@ function Sites.create()
 	print(string.format("[Sites] %d survey sites placed", #sites))
 end
 
--- Watches for rovers near sites and logs readings.
+-- Other scripts (tornado data) take readings the same way
+Sites.measure = measure
+
+-- Watches for rovers near sites and launches balloons from their stations.
 function Sites.start(readingEvent: RemoteEvent)
 	local collected = {}
 
 	Players.PlayerRemoving:Connect(function(player)
 		collected[player] = nil
 	end)
+
+	-- A balloon has finished its flight (or the site had no station): log the reading and pay out
+	local function complete(player: Player, site, reading, result)
+		local data = collected[player]
+		if not data or not player.Parent then
+			return
+		end
+
+		local ok, err = pcall(function()
+			data.count += 1
+			reading.siteId = site.id
+			reading.collected = data.count
+			reading.total = #sites
+
+			local bonus = 1
+			if result then
+				reading.balloon = result.summary
+				reading.profile = result.profile
+				bonus = Sounding.bonus(result.summary)
+				reading.balloonBonus = bonus
+			end
+
+			reading.points = Progress.award(player, reading, bonus)
+			Progress.record(player, reading)
+			readingEvent:FireClient(player, reading)
+		end)
+
+		if ok then
+			print(string.format("[Sites] %s surveyed site %d (%d of %d)", player.Name, site.id, data.count, #sites))
+		else
+			-- Give the site back, so one bad reading can't lock it away
+			data.count = math.max(data.count - 1, 0)
+			data.ids[site.id] = nil
+			data.retryAt = os.clock() + 3
+			warn(string.format("[Sites] reading failed for %s at site %d: %s", player.Name, site.id, tostring(err)))
+		end
+	end
 
 	-- Checks one player. Anything that goes wrong here stays here, so it can never stop the check for everyone else.
 	local function check(player: Player)
@@ -142,27 +188,24 @@ function Sites.start(readingEvent: RemoteEvent)
 
 				if flat <= COLLECT_RADIUS and height <= COLLECT_HEIGHT then
 					data.ids[site.id] = true
-					data.count += 1
 
-					local ok, err = pcall(function()
-						local reading = measure(site.position, player)
-						reading.siteId = site.id
-						reading.collected = data.count
-						reading.total = #sites
-						reading.points = Progress.award(player, reading)
-						Progress.record(player, reading)
-						readingEvent:FireClient(player, reading)
-					end)
-
-					if ok then
-						print(string.format("[Sites] %s surveyed site %d (%d of %d)", player.Name, site.id, data.count, #sites))
-					else
-						-- Give the site back, so one bad reading can't lock it away
+					-- The reading at the ground when you arrive
+					local ok, reading = pcall(measure, site.position, player)
+					if not ok then
 						data.ids[site.id] = nil
-						data.count -= 1
 						data.retryAt = os.clock() + 3
-						warn(string.format("[Sites] reading failed for %s at site %d: %s", player.Name, site.id, tostring(err)))
+						warn(string.format("[Sites] reading failed for %s at site %d: %s", player.Name, site.id, tostring(reading)))
 						return
+					end
+
+					-- Launch the balloon; the data is delivered when it bursts. With no station to launch from, pay straight away.
+					local launched = Balloons.launch(player, site, function(result)
+						complete(player, site, reading, result)
+					end)
+					if launched then
+						print(string.format("[Sites] %s launched a balloon from site %d", player.Name, site.id))
+					else
+						complete(player, site, reading, nil)
 					end
 				end
 			end
@@ -181,8 +224,5 @@ function Sites.start(readingEvent: RemoteEvent)
 		end
 	end)
 end
-
--- Other scripts (tornado data) take readings the same way
-Sites.measure = measure
 
 return Sites

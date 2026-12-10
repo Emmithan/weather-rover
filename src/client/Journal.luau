@@ -211,7 +211,12 @@ function Journal.start()
 				TextXAlignment = Enum.TextXAlignment.Left,
 				Text = if entry.ef
 					then string.format("EF%d TORNADO  -  %d mph  -  %s", entry.ef, entry.mph or 0, clockText(entry.clock))
-					else string.format("Site %d  -  %s", entry.site, clockText(entry.clock)),
+					else string.format(
+						"Site %d  -  %s%s",
+						entry.site,
+						clockText(entry.clock),
+						if entry.bal then "  -  BALLOON " .. entry.bal.top .. " studs" else ""
+					),
 			}, row)
 
 			new("TextLabel", {
@@ -530,6 +535,7 @@ function Journal.start()
 			alt = math.floor(reading.altitude + 0.5),
 			cond = reading.conditions,
 			clock = reading.clock or 0,
+			bal = if reading.balloon then { top = math.floor(reading.balloon.top + 0.5) } else nil,
 		})
 		stale = true
 		if window.Visible then

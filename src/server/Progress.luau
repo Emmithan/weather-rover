@@ -56,6 +56,7 @@ local function cleanEntry(entry)
 		clock = if type(entry.clock) == "number" then entry.clock else 0,
 		ef = if type(entry.ef) == "number" then entry.ef else nil,
 		mph = if type(entry.mph) == "number" then entry.mph else nil,
+		bal = if type(entry.bal) == "table" and type(entry.bal.top) == "number" then entry.bal else nil,
 	}
 end
 
@@ -179,7 +180,7 @@ local function save(player: Player)
 end
 
 -- Pays out for a survey reading and returns the credits earned
-function Progress.award(player: Player, reading): number
+function Progress.award(player: Player, reading, bonus: number?): number
 	local profile = profiles[player]
 	if not profile then
 		return 0
@@ -187,7 +188,7 @@ function Progress.award(player: Player, reading): number
 
 	local altitudeBonus = math.floor(math.max(reading.altitude, 0) / ALTITUDE_STEP)
 	local multiplier = CONDITION_MULTIPLIER[reading.conditions] or 1
-	local points = math.floor((BASE_POINTS + altitudeBonus) * multiplier)
+	local points = math.floor((BASE_POINTS + altitudeBonus) * multiplier * (bonus or 1))
 
 	profile.credits += points
 	profile.dirty = true
@@ -230,6 +231,24 @@ function Progress.grant(player: Player, points: number)
 	publish(player, profile)
 end
 
+-- The few balloon findings that are saved with a journal entry
+local function packBalloon(b)
+	if not b then
+		return nil
+	end
+	return {
+		top = math.floor(b.top + 0.5),
+		tt = round1(b.topTemp),
+		mw = round1(b.maxWind),
+		mwh = math.floor(b.maxWindH + 0.5),
+		inv = b.inversion,
+		cb = if b.cloudBase then math.floor(b.cloudBase + 0.5) else nil,
+		jet = b.jet,
+		st = b.storm,
+		ok = b.complete,
+	}
+end
+
 -- Writes a reading into the player's journal. Also stamps the reading with the current time.
 function Progress.record(player: Player, reading)
 	local profile = profiles[player]
@@ -250,6 +269,7 @@ function Progress.record(player: Player, reading)
 		clock = round1(reading.clock or 0),
 		ef = reading.ef,
 		mph = if reading.mph then round1(reading.mph) else nil,
+		bal = packBalloon(reading.balloon),
 	})
 
 	while #profile.journal > MAX_JOURNAL do

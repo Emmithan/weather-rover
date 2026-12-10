@@ -39,7 +39,7 @@ local TIME_SCALE = 1 -- multiplies the waits between new storms (0.2 = five time
 --   game.ReplicatedStorage:SetAttribute("SpawnStorm", "supercell")
 
 -- Spawning
-local FIRST_STORM_DELAY = 5--math.random(60,120) -- seconds before the first severe storm original=60secs
+local FIRST_STORM_DELAY = math.random(60,120) -- seconds before the first severe storm original=60secs
 local SEVERE_GAP = { 120, 360 } -- random wait between severe storms
 local MAX_SEVERE = 2 -- most severe storms alive at once
 local FIRST_SHOWER_DELAY = math.random(60,120)
