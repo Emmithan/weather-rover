@@ -82,7 +82,7 @@ end
 
 local function buildSupercell(rng: Random, R: number, S: number)
 	local layout = newLayout()
-	local mirror = if rng:NextNumber() < 0.25 then -1 else 1
+	local mirror = 1 -- every supercell is a right-mover, so every one rotates counterclockwise
 	layout.mirror = mirror
 
 	local function j(value: number): number
@@ -724,6 +724,33 @@ function StormInfo.wallCenter(storm): Vector3
 	return StormInfo.toWorld(storm, wall.r, wall.f)
 end
 
+-- The wall cloud lowers as the storm's rotation builds: a little as the mesocyclone forms, then all the way as a tornado nears.
+-- 0 = not lowered, 1 = fully lowered. Only storms with a wall cloud (supercells) lower one.
+StormInfo.WALL_HEIGHT = 210 -- height of the wall cloud's base when it isn't lowered
+StormInfo.WALL_DROP = 70 -- how far it comes down at full strength
+
+function StormInfo.wallDrop(storm): number
+	storm = one(storm)
+	if not StormInfo.layout(storm).wall.cloud then
+		return 0
+	end
+
+	local meso = 0.3 * smooth(((storm.intensity or 0) - 0.5) / 0.4)
+	return math.clamp(math.max(meso, storm.rotation or 0, storm.tornadoStrength or 0), 0, 1)
+end
+
+-- How far the wall cloud has come down right now, in studs. Stronger tornadoes lower it further.
+function StormInfo.wallDropHeight(storm): number
+	storm = one(storm)
+	local power = EFScale.get(storm.ef or 1).power -- a storm with no tornado lowers like an EF1
+	return StormInfo.WALL_DROP * (0.75 + 0.25 * power) * StormInfo.wallDrop(storm)
+end
+
+-- Height of the base of the wall cloud, where a funnel hangs from
+function StormInfo.wallHeight(storm): number
+	return StormInfo.WALL_HEIGHT - StormInfo.wallDropHeight(storm)
+end
+
 -- Every part of one storm at a spot (rain, hail, updraft, gust and overall)
 local function zonesOf(position: Vector3, storm)
 	local result = { rain = 0, hail = 0, updraft = 0, gust = 0, overall = 0 }
@@ -807,7 +834,7 @@ local function vortex(offset: Vector3, core: number, peak: number, reach: number
 	end
 	local profile = if d <= core then d / core else (core / d) ^ 0.9
 	local fade = smooth((1 - d / (core * reach)) * 4)
-	return Vector3.new(-offset.Z, 0, offset.X) / d * peak * profile * fade
+	return Vector3.new(offset.Z, 0, -offset.X) / d * peak * profile * fade
 end
 
 -- The wind one storm puts at a spot. srm leaves out the storm's own steering wind (storm-relative view).
@@ -835,7 +862,8 @@ local function windOf(position: Vector3, s, srm: any): Vector3
 		for _, c in StormInfo.layout(s).updraft do
 			local center = StormInfo.toWorld(s, c.r, c.f)
 			local offset = Vector3.new(position.X - center.X, 0, position.Z - center.Z)
-			wind += vortex(offset, c.rad * MESO_CORE, MESO_MPH * s.intensity * (0.7 + 0.3 * (s.rotation or 0)), 4)
+			local scale = 0.8 + 0.2 * EFScale.get(s.ef or 1).power -- a stronger tornado means a stronger mesocyclone
+			wind += vortex(offset, c.rad * MESO_CORE, MESO_MPH * scale * s.intensity * (0.7 + 0.3 * (s.rotation or 0)), 4)
 		end
 	end
 
@@ -928,23 +956,29 @@ local function reflectivityOf(position: Vector3, storm): number
 	-- Rotation: a hook echo that builds before a tornado (false alarms only get a weak one), and debris once it's down
 	local hook = math.max(storm.tornadoStrength or 0, storm.rotation or 0)
 	if hook > 0.05 and storm.rotPos then
-		local rel = Vector3.new(position.X - storm.rotPos.X, 0, position.Z - storm.rotPos.Z) / (TORNADO_UNIT * EFScale.get(storm.ef or 0).radius / 9)
-		local pr, pf = rel:Dot(right), rel:Dot(forward)
+		local off = Vector3.new(position.X - storm.rotPos.X, 0, position.Z - storm.rotPos.Z)
 
-		local hookRadius = 0.22
-		local dr, df = pr + hookRadius, pf
-		local ring = math.sqrt(dr * dr + df * df)
-		local angle = math.atan2(df, dr)
-		if angle <= 0 then
-			local band = smooth(1 - math.abs(ring - hookRadius) / 0.08)
+		-- The hook wraps counterclockwise around the tornado. It leaves the rain core ahead and to the left,
+		-- curls round behind the tornado, and ends to its right, so the tornado sits inside the curl.
+		local hookR = math.max(storm.radius * 0.11, 26)
+		local cr = off:Dot(right)
+		local cf = off:Dot(forward) - hookR * 0.18 -- the curl is centered a little ahead of the tornado
+		local theta = math.deg(math.atan2(cf, cr)) -- counterclockwise from the storm's right side
+		local along = ((theta - 150) % 360) / 235 -- 0 where the hook joins the core, 1 at its tip
+
+		if along <= 1 then
+			local dist = math.sqrt(cr * cr + cf * cf)
+			local radiusHere = hookR * (1.3 - 0.45 * along) -- spirals inward toward the tip
+			local band = smooth(1 - math.abs(dist - radiusHere) / (hookR * 0.3))
 			if band > 0.02 then
-				local along = -angle / math.pi
-				dbz = math.max(dbz, (36 + 20 * (1 - 0.4 * along)) * band * hook)
+				local tipFade = smooth((1 - along) * 4)
+				dbz = math.max(dbz, (34 + 24 * (1 - 0.55 * along)) * band * hook * tipFade)
 			end
 		end
 
+		-- Debris signature: only a real tornado on the ground lofts enough debris to show up
 		if (storm.tornadoStrength or 0) > 0.05 then
-			local debris = rel.Magnitude
+			local debris = off.Magnitude / (TORNADO_UNIT * EFScale.get(storm.ef or 0).radius / 9)
 			if debris < 0.09 then
 				dbz = math.max(dbz, 40 + 36 * smooth(1 - debris / 0.09) * storm.tornadoStrength)
 			end

@@ -892,7 +892,7 @@ function Vegetation.start()
 					local offset = Vector3.new(position.X - center.X, 0, position.Z - center.Z)
 					local distance = math.max(offset.Magnitude, 1)
 					local radial = offset / distance
-					local tangent = Vector3.new(-radial.Z, 0, radial.X)
+					local tangent = Vector3.new(radial.Z, 0, -radial.X)
 
 					-- The funnel widens with height, so debris spirals outward as it climbs
 					local height = position.Y - item.groundY

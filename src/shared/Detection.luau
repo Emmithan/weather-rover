@@ -54,7 +54,7 @@ end
 local function rotationAt(s, x: number, z: number, baseline: number): number
 	local dW = windAt(s, x + baseline, z).Z - windAt(s, x - baseline, z).Z
 	local dU = windAt(s, x, z + baseline).X - windAt(s, x, z - baseline).X
-	return (dW - dU) / 4
+	return (dU - dW) / 4
 end
 
 -- Scans one storm. Returns its mesocyclone (or nil) and its tornadic vortex signature (or nil).
@@ -81,7 +81,7 @@ local function scanStorm(s)
 		for b = 1, n - 2 do
 			local dW = W[(a + 1) * n + b + 1] - W[(a - 1) * n + b + 1]
 			local dU = U[a * n + b + 2] - U[a * n + b]
-			V[a * n + b + 1] = (dW - dU) / 4
+			V[a * n + b + 1] = (dU - dW) / 4
 		end
 	end
 
@@ -161,7 +161,7 @@ local function scanStorm(s)
 			for b = step, fn - 1 - step do
 				local dW = FW[(a + step) * fn + b + 1] - FW[(a - step) * fn + b + 1]
 				local dU = FU[a * fn + (b + step) + 1] - FU[a * fn + (b - step) + 1]
-				local v = (dW - dU) / 4
+				local v = (dU - dW) / 4
 				if v >= TVS_MIN and (not tvs or v > tvs.vrot) then
 					tvs = { x = c.x + (a - m) * FINE_SPACING, z = c.z + (b - m) * FINE_SPACING, vrot = v }
 				end

@@ -72,7 +72,7 @@ local TORNADO_ROPE = 8
 local TORNADO_WANDER = 25
 local TORNADO_PULL = 150 -- inward acceleration at its strongest, before the rating's power is applied (gravity is 196)
 local TORNADO_SWIRL = 90 -- sideways acceleration that spins a rover around it
-local ROTATION_LEAD = 35 -- the radar shows rotation building this many seconds before a real tornado touches down
+local ROTATION_LEAD = 70 -- the radar shows rotation building this many seconds before a real tornado touches down
 
 -- Being caught: inside a rating's capture distance a formed tornado grabs the rover and carries it up the funnel
 local CAPTURE_MIN_STRENGTH = 0.55 -- the funnel has to be this far formed to grab anything
@@ -111,7 +111,7 @@ local function spiral(position: Vector3, center: Vector3, groundY: number, base:
 	local offset = Vector3.new(position.X - center.X, 0, position.Z - center.Z)
 	local distance = math.max(offset.Magnitude, 1)
 	local radial = offset / distance
-	local tangent = Vector3.new(-radial.Z, 0, radial.X)
+	local tangent = Vector3.new(radial.Z, 0, -radial.X)
 
 	-- The funnel widens with height, so whatever's caught spirals outward as it climbs
 	local height = position.Y - groundY
@@ -342,7 +342,7 @@ function Storm.start()
 			end
 
 			if tornadic then
-				storm.plan = { drop = rng:NextNumber(8, 20), mature = rng:NextNumber(22, 32) }
+				storm.plan = { drop = rng:NextNumber(18, 34), mature = rng:NextNumber(22, 32) }
 				storm.ef = pickEF(kind)
 				storm.peakMph = EFScale.randomPeak(storm.ef, rng)
 			end
@@ -792,7 +792,7 @@ function Storm.affect(rover: Model)
 				spin = Vector3.new(
 					rng:NextNumber(-0.9, 0.9) * ef.power,
 					(if rng:NextNumber() < 0.5 then -1 else 1) * RIDE_TURN * ef.power,
-					rng:NextNumber(-0.9, 0.9) * ef.power
+					rng:NextNumber(-0.9, 0.9) * RIDE_TURN * ef.power
 				),
 				out = Vector3.new(0, FLING_UP * ef.power, 0),
 			}

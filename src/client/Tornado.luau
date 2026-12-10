@@ -190,7 +190,7 @@ function Tornado.start()
 		end
 
 		-- Glide toward the published positions (they update 10 times a second)
-		local topTarget = Vector3.new(wall.X, TOP_HEIGHT, wall.Z)
+		local topTarget = Vector3.new(wall.X, StormInfo.wallHeight(owner) + 4, wall.Z)
 		local baseTarget = Vector3.new(tornado.position.X, groundY, tornado.position.Z)
 		if not topPos or not basePos then
 			topPos, basePos = topTarget, baseTarget
@@ -238,7 +238,7 @@ function Tornado.start()
 			hide(orbiter, orbiter.t < 1 - reach)
 
 			local r = radiusAt(orbiter.t, bottom, top) * thick
-			local angle = orbiter.angle + time * (2 + (1 - orbiter.t) * 4)
+			local angle = orbiter.angle - time * (2 + (1 - orbiter.t) * 4)
 			local size = 4 + r * 0.6
 			orbiter.part.Size = Vector3.new(size, size, size)
 			allFrames[orbiter.index] = CFrame.new(axisPoint(orbiter.t) + Vector3.new(math.cos(angle), 0, math.sin(angle)) * r * 0.95)
@@ -250,7 +250,7 @@ function Tornado.start()
 		for _, puff in dust do
 			hide(puff, grounded < 0.05)
 
-			local angle = puff.angle + time * puff.speed
+			local angle = puff.angle - time * puff.speed
 			local ring = puff.ring * (0.6 + 0.4 * grounded) * scale
 			local width = math.max(puff.width * grounded * scale, 0.1)
 			puff.part.Size = Vector3.new(width, width * 0.42, width)
@@ -261,7 +261,7 @@ function Tornado.start()
 			hide(chunk, grounded < 0.2)
 
 			local r = radiusAt(chunk.t, bottom, top) * thick + chunk.extra * scale * (0.5 + 0.5 * thick)
-			local angle = chunk.angle + time * chunk.speed
+			local angle = chunk.angle - time * chunk.speed
 			local position = axisPoint(chunk.t)
 				+ Vector3.new(math.cos(angle) * r, math.sin(time * 1.7 + chunk.angle) * 3, math.sin(angle) * r)
 			allFrames[chunk.index] =
