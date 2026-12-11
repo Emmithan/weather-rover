@@ -3,6 +3,7 @@ local RunService = game:GetService("RunService")
 
 local Ripples = require(script.Parent.Ripples)
 local PuddleView = require(script.Parent.PuddleView)
+local Wetness = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Wetness"))
 
 local WheelSpray = {}
 
@@ -181,7 +182,7 @@ function WheelSpray.start()
 		end
 
 		local cameraPosition = workspace.CurrentCamera.CFrame.Position
-		local wetness = ReplicatedStorage:GetAttribute("GroundWetness") or 0
+		local wetness = Wetness.get()
 		local mudAmount = math.clamp((wetness - WET_START) / (1 - WET_START), 0, 1)
 		local now = os.clock()
 

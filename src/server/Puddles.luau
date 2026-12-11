@@ -84,14 +84,18 @@ local function show(site)
 	part.Material = if ice > 0.5 then Enum.Material.Ice else Enum.Material.Glass
 end
 
+-- Makes the folder right away, so players' screens don't wait on it while the terrain is still being built
+function Puddles.prepare()
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "Puddles"
+		folder.Parent = workspace
+	end
+end
+
 -- Finds puddle spots across the map. Run once, after the terrain and survey sites exist.
 function Puddles.create()
-	if folder then
-		return
-	end
-	folder = Instance.new("Folder")
-	folder.Name = "Puddles"
-	folder.Parent = workspace
+	Puddles.prepare()
 
 	local rng = Random.new(SEED)
 

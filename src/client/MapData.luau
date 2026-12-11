@@ -63,14 +63,24 @@ end
 function MapData.start()
 
 
-	-- Where the beacons are
+	-- Where the beacons are (the server publishes them as one value, so none can be missed)
 	task.spawn(function()
-		local folder = workspace:WaitForChild("Sites")
-		for _, beacon in folder:GetChildren() do
-			local id = tonumber(string.match(beacon.Name, "^Site_(%d+)$"))
-			if id and beacon:IsA("BasePart") then
-				table.insert(MapData.sites, { id = id, x = beacon.Position.X, z = beacon.Position.Z })
-			end
+		local text = ReplicatedStorage:GetAttribute("SiteData")
+		while type(text) ~= "string" or text == "" do
+			ReplicatedStorage:GetAttributeChangedSignal("SiteData"):Wait()
+			text = ReplicatedStorage:GetAttribute("SiteData")
+		end
+
+		local ok, decoded = pcall(function()
+			return game:GetService("HttpService"):JSONDecode(text)
+		end)
+		if not ok or type(decoded) ~= "table" then
+			warn("[MapData] couldn't read the site list")
+			return
+		end
+
+		for _, entry in decoded do
+			table.insert(MapData.sites, { id = entry[1], x = entry[2], z = entry[3] })
 		end
 		MapData.sitesReady = true
 	end)

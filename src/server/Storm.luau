@@ -35,21 +35,32 @@ local FORCE_EF = nil -- set to 0 through 5 to give every tornado that rating (or
 local SEVERE_ENABLED = true -- turn off to test showers alone
 local SHOWERS_ENABLED = true -- turn off to test severe storms alone
 local TIME_SCALE = 1 -- multiplies the waits between new storms (0.2 = five times faster)
--- You can also spawn one on demand: in the Command Bar (Output context set to Server) run
---   game.ReplicatedStorage:SetAttribute("SpawnStorm", "supercell")
+local FAST_TORNADO = false -- true: tornadoes drop 18 to 34 seconds after a storm matures (handy for testing)
+-- Spawn a storm on demand from the Command Bar (Output context set to Server):
+--   game.ReplicatedStorage:SetAttribute("SpawnStorm", "supercell")       -- somewhere random on the map
+--   game.ReplicatedStorage:SetAttribute("SpawnStormNear", "supercell")   -- near the first player, heading for them
 
--- Spawning
-local FIRST_STORM_DELAY = math.random(60,120) -- seconds before the first severe storm original=60secs
-local SEVERE_GAP = { 120, 360 } -- random wait between severe storms
-local MAX_SEVERE = 2 -- most severe storms alive at once
-local FIRST_SHOWER_DELAY = math.random(60,120)
-local SHOWER_GAP = { 60, 180 } --original= 40,160
+-- The world starts with weather already out there, partway through its life
+local INITIAL_SEVERE = 0
+local INITIAL_SHOWERS = 1
+
+-- New storms form on their own timers, anywhere on the map
+local FIRST_STORM_DELAY = 150 -- seconds before the first newly forming severe storm
+local SEVERE_GAP = { 120, 300 } -- random wait between severe storms
+local MAX_SEVERE = 3 -- most severe storms alive at once
+local FIRST_SHOWER_DELAY = 90
+local SHOWER_GAP = { 60, 200 }
 local MAX_SHOWERS = 3
-local BREW_TIME = 45 -- pressure starts falling this many seconds before a severe storm forms
 
--- A storm forms this far from the player it's aimed at: START_BASE + its radius + speed * START_PER_SPEED
-local START_BASE = 300
-local START_PER_SPEED = 30
+-- Where storms form and how they roam
+local SPAWN_LIMIT = 1500 -- storms form within this distance of the middle of the map (the map is 2048 each way)
+local SPAWN_CLEARANCE = 700 -- a new storm's edge forms at least this far from every player
+local STORM_SPACING = 400 -- ...and this far from other storms
+local WANDER = 0.004 -- how much a storm's heading bends (radians per second at most; lower = straighter paths)
+local SOFT_LIMIT = 1450 -- storms start turning back inward beyond this distance from the middle
+local HARD_LIMIT = 1800 -- ...and turn back hard at this distance
+local RETURN_RATE = 0.35 -- how sharply they turn back inward
+local NEAR_DISTANCE = 450 -- storms spawned "near" a player form this far beyond their own radius
 
 -- Effects on the rover
 local WIND_ACCEL = 28 -- sideways push at full strength (gravity is 196)
@@ -104,9 +115,13 @@ local function roundTo(value: number, steps: number): number
 	return math.floor(value * steps + 0.5) / steps
 end
 
+local function flat(a: Vector3, b: Vector3): number
+	return Vector2.new(a.X - b.X, a.Z - b.Z).Magnitude
+end
+
 local flung = {} -- player -> { bleed = seconds of bleeding left, limp = seconds left limp }
 
--- Where something caught in the funnel is headed: round and round it, and up
+-- Where something caught in the funnel is headed: round and round it (counterclockwise), and up
 local function spiral(position: Vector3, center: Vector3, groundY: number, base: number, widen: number, extra: number, orbitSpeed: number, climb: number, ceiling: number)
 	local offset = Vector3.new(position.X - center.X, 0, position.Z - center.Z)
 	local distance = math.max(offset.Magnitude, 1)
@@ -164,7 +179,7 @@ function Storm.start()
 	local nextId = 1
 	local nextSevereAt = FIRST_STORM_DELAY
 	local nextShowerAt = FIRST_SHOWER_DELAY
-	local brewing = 0
+	local brewing = 0 -- pressure now only falls as a storm gets close (see Barometer), so nothing is "brewing" map-wide
 	local publishTimer = 0
 
 	-- Channel that tells every player where lightning hit
@@ -172,17 +187,45 @@ function Storm.start()
 	strikeEvent.Name = "LightningStrike"
 	strikeEvent.Parent = ReplicatedStorage
 
-	-- A random player's position: storms are aimed at where the action is
-	local function pickTarget(): Vector3
-		local players = Players:GetPlayers()
-		if #players > 0 then
-			local player = players[rng:NextInteger(1, #players)]
+	-- Where the players are (the middle of the map when nobody has spawned yet)
+	local function playerPositions(): { Vector3 }
+		local list = {}
+		for _, player in Players:GetPlayers() do
 			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 			if root then
-				return Vector3.new(root.Position.X, 0, root.Position.Z)
+				table.insert(list, Vector3.new(root.Position.X, 0, root.Position.Z))
 			end
 		end
-		return Vector3.zero
+		if #list == 0 then
+			table.insert(list, Vector3.zero)
+		end
+		return list
+	end
+
+	-- Where a new storm forms: anywhere on the map, but not on top of a player or another storm
+	local function pickSpawn(radius: number, stretch: number, awayFrom: { Vector3 }): Vector3
+		local reach = radius * math.min(stretch, 2)
+		local best, bestScore = Vector3.zero, -math.huge
+
+		for _ = 1, 40 do
+			local candidate = Vector3.new(rng:NextNumber(-SPAWN_LIMIT, SPAWN_LIMIT), 0, rng:NextNumber(-SPAWN_LIMIT, SPAWN_LIMIT))
+			local score = math.huge
+			for _, point in awayFrom do
+				score = math.min(score, flat(candidate, point) - SPAWN_CLEARANCE - reach)
+			end
+			for _, other in storms do
+				local otherReach = other.radius * math.min(other.stretch, 2)
+				score = math.min(score, flat(candidate, other.center) - STORM_SPACING - (reach + otherReach) * 0.9)
+			end
+
+			if score >= 0 then
+				return candidate
+			end
+			if score > bestScore then
+				best, bestScore = candidate, score
+			end
+		end
+		return best -- nothing was clear of everything, so take the least crowded spot
 	end
 
 	-- Chooses a kind of storm from a group, weighted by how common each is
@@ -238,8 +281,8 @@ function Storm.start()
 		return "normal"
 	end
 
-	-- Decides how reliable the forecast will be for a severe storm
-	local function rollScenario(name: string, tornadic: boolean)
+	-- Decides how reliable the forecast will be for a severe storm. activeStart is how far into its mature phase it already is.
+	local function rollScenario(name: string, tornadic: boolean, activeStart: number, activeLength: number)
 		local odds = FORECAST[name] or { falseAlarm = 0, missed = 0 }
 		local result = { warned = true, svrDelay = 0, tornado = "normal", lead = NORMAL_LEAD, lateBy = 10, falseAlarm = nil }
 
@@ -262,8 +305,12 @@ function Storm.start()
 		else
 			local falseAlarm = if FORCE_SCENARIO ~= nil then FORCE_SCENARIO == "falseAlarm" else rng:NextNumber() < odds.falseAlarm
 			if falseAlarm then
+				-- The rotation shows up somewhere in the storm's mature phase
+				local start = if FAST_TORNADO
+					then activeStart + rng:NextNumber(8, 35)
+					else rng:NextNumber(activeStart + 30, math.max(activeStart + 60, activeLength * 0.6))
 				local alarm = {
-					start = rng:NextNumber(8, 35),
+					start = start,
 					ramp = rng:NextNumber(18, 25),
 					hold = rng:NextNumber(15, 30),
 					fade = rng:NextNumber(12, 18),
@@ -287,8 +334,10 @@ function Storm.start()
 		return false
 	end
 
-	-- Creates a storm and aims it at a random player
-	local function spawnStorm(kind: string)
+	-- Creates a storm. opts.mature starts it partway through its life, and opts.near forms it close to the first player
+	-- and aims it at them (a testing helper).
+	local function spawnStorm(kind: string, opts: any?)
+		opts = opts or {}
 		local info = TYPES[kind]
 		local radius = roundTo(rng:NextNumber(info.size[1], info.size[2]), 10)
 		local stretch = roundTo(rng:NextNumber(info.stretch[1], info.stretch[2]), 100)
@@ -297,11 +346,24 @@ function Storm.start()
 			stretch = math.max(math.min(stretch, info.maxLength / radius), 1) -- a 750-stud shower can't be stretched past the map
 		end
 
-		local target = pickTarget()
-		local startDistance = START_BASE + radius + info.speed * START_PER_SPEED
-		local angle = rng:NextNumber(0, math.pi * 2)
-		local center = target + Vector3.new(math.cos(angle), 0, math.sin(angle)) * startDistance
-		local aim = target + Vector3.new(rng:NextNumber(-150, 150), 0, rng:NextNumber(-150, 150))
+		-- Where it forms, and the way it first heads
+		local center, aim
+		if opts.near then
+			local target = playerPositions()[1]
+			local angle = rng:NextNumber(0, math.pi * 2)
+			center = target + Vector3.new(math.cos(angle), 0, math.sin(angle)) * (radius * 0.8 + NEAR_DISTANCE)
+			aim = target
+		else
+			center = pickSpawn(radius, stretch, if opts.mature then { Vector3.zero } else playerPositions())
+			aim = Vector3.new(rng:NextNumber(-600, 600), 0, rng:NextNumber(-600, 600))
+		end
+		local toward = aim - center
+		if toward.Magnitude < 100 then
+			toward = Vector3.new(rng:NextNumber(-1, 1), 0, rng:NextNumber(-1, 1))
+		end
+		if toward.Magnitude < 0.01 then
+			toward = Vector3.xAxis
+		end
 
 		local storm = {
 			id = nextId,
@@ -310,10 +372,10 @@ function Storm.start()
 			phase = "forming",
 			phaseTime = 0,
 			phaseLength = info.timing[1] * rng:NextNumber(0.85, 1.2),
-			activeLength = info.timing[2] * rng:NextNumber(0.7, 1.4),
+			activeLength = info.timing[2] * rng:NextNumber(0.7, 1.3),
 			fadeLength = info.timing[3] * rng:NextNumber(0.85, 1.2),
 			center = center,
-			direction = (aim - center).Unit,
+			direction = toward.Unit,
 			radius = radius,
 			stretch = stretch,
 			intensity = 0,
@@ -332,6 +394,16 @@ function Storm.start()
 		}
 		nextId += 1
 
+		-- A mature storm starts partway through its life
+		local activeStart = 0
+		if opts.mature then
+			activeStart = rng:NextNumber(0, 0.35) * storm.activeLength
+			storm.phase = "active"
+			storm.intensity = 1
+			storm.phaseTime = activeStart
+			storm.activeTime = activeStart
+		end
+
 		local notes = {}
 		if info.severe then
 			local tornadic = rng:NextNumber() < math.min(info.tornado * TORNADO_CHANCE_SCALE, 1)
@@ -342,11 +414,18 @@ function Storm.start()
 			end
 
 			if tornadic then
-				storm.plan = { drop = rng:NextNumber(18, 34), mature = rng:NextNumber(22, 32) }
+				-- The tornado drops at some point in the storm's mature phase (it has to leave time to form, run and rope out)
+				local mature = rng:NextNumber(22, 32)
+				local earliest = activeStart + (if FAST_TORNADO then 18 else 70)
+				local latest = math.max(storm.activeLength - mature - TORNADO_ROPE - 40, earliest + 10)
+				storm.plan = {
+					drop = if FAST_TORNADO then rng:NextNumber(earliest, earliest + 16) else rng:NextNumber(earliest, latest),
+					mature = mature,
+				}
 				storm.ef = pickEF(kind)
 				storm.peakMph = EFScale.randomPeak(storm.ef, rng)
 			end
-			storm.scenario = rollScenario(kind, tornadic)
+			storm.scenario = rollScenario(kind, tornadic, activeStart, storm.activeLength)
 
 			table.insert(notes, if storm.scenario.warned then "warned on time" else "MISSED (no watch, severe warning late or absent)")
 			if tornadic then
@@ -367,18 +446,25 @@ function Storm.start()
 				showerCount += 1
 			end
 		end
+
+		local nearest = math.huge
+		for _, point in playerPositions() do
+			nearest = math.min(nearest, flat(point, center))
+		end
 		print(string.format(
-			"[Storm] %s: radius %d, length %d (now %d severe, %d showers)%s",
+			"[Storm] %s: radius %d, length %d, %s, %d studs from the nearest player (now %d severe, %d showers)%s",
 			info.name,
 			math.floor(radius),
 			math.floor(radius * stretch * 2),
+			if opts.mature then "already underway" else "forming",
+			math.floor(nearest),
 			severeCount,
 			showerCount,
 			if #notes > 0 then " | " .. table.concat(notes, "; ") else ""
 		))
 	end
 
-	-- Test hook: set the SpawnStorm attribute (from the Server context) to spawn a storm right now
+	-- Test hooks: set one of these attributes (from the Server context) to spawn a storm right now
 	ReplicatedStorage:GetAttributeChangedSignal("SpawnStorm"):Connect(function()
 		local kind = ReplicatedStorage:GetAttribute("SpawnStorm")
 		if type(kind) == "string" and TYPES[kind] then
@@ -386,6 +472,25 @@ function Storm.start()
 		end
 		ReplicatedStorage:SetAttribute("SpawnStorm", nil)
 	end)
+	ReplicatedStorage:GetAttributeChangedSignal("SpawnStormNear"):Connect(function()
+		local kind = ReplicatedStorage:GetAttribute("SpawnStormNear")
+		if type(kind) == "string" and TYPES[kind] then
+			spawnStorm(kind, { near = true })
+		end
+		ReplicatedStorage:SetAttribute("SpawnStormNear", nil)
+	end)
+
+	-- The world starts with weather already out there
+	if SEVERE_ENABLED then
+		for _ = 1, INITIAL_SEVERE do
+			spawnStorm(pickKind("severe"), { mature = true })
+		end
+	end
+	if SHOWERS_ENABLED then
+		for _ = 1, INITIAL_SHOWERS do
+			spawnStorm(pickKind("shower"), { mature = true })
+		end
+	end
 
 	local function publish(featured)
 		local out = table.create(#storms)
@@ -456,6 +561,17 @@ function Storm.start()
 		for index = #storms, 1, -1 do
 			local s = storms[index]
 			local info = TYPES[s.kind]
+
+			-- Roaming: the storm drifts and bends slowly, and turns back inward when it nears the edge of the map
+			local heading = math.atan2(s.direction.Z, s.direction.X)
+			heading += math.noise(now * 0.013 + s.id * 7.31, 3.7) * 2 * WANDER * dt
+			local out = math.max(math.abs(s.center.X), math.abs(s.center.Z))
+			if out > SOFT_LIMIT then
+				local inward = math.atan2(-s.center.Z, -s.center.X)
+				local diff = (inward - heading + math.pi) % (math.pi * 2) - math.pi
+				heading += diff * math.clamp((out - SOFT_LIMIT) / (HARD_LIMIT - SOFT_LIMIT), 0, 1) * RETURN_RATE * dt
+			end
+			s.direction = Vector3.new(math.cos(heading), 0, math.sin(heading))
 
 			s.phaseTime += dt
 			s.center += s.direction * info.speed * dt
@@ -591,17 +707,6 @@ function Storm.start()
 			end
 		end
 
-		-- Falling pressure before and during severe storms (the barometer reads this)
-		brewing = 0
-		if SEVERE_ENABLED and severeCount < MAX_SEVERE then
-			brewing = math.clamp(1 - (nextSevereAt - now) / BREW_TIME, 0, 1)
-		end
-		for _, s in storms do
-			if TYPES[s.kind].severe then
-				brewing = math.max(brewing, if s.phase == "fading" then s.intensity else 1)
-			end
-		end
-
 		-- Which funnel to show: a tornado on the ground, otherwise the strongest rotation
 		local featured = nil
 		for _, s in storms do
@@ -673,9 +778,9 @@ function Storm.start()
 			else
 				-- On foot: swept up when too close to a formed tornado
 				local state = carried[player]
-				local flat = Vector2.new(root.Position.X - center.X, root.Position.Z - center.Z).Magnitude
+				local distance = Vector2.new(root.Position.X - center.X, root.Position.Z - center.Z).Magnitude
 
-				if not state and not seat and tornado.strength >= CAPTURE_MIN_STRENGTH and flat < ef.foot then
+				if not state and not seat and tornado.strength >= CAPTURE_MIN_STRENGTH and distance < ef.foot then
 					state = { extra = rng:NextNumber(0, 4) }
 					carried[player] = state
 					humanoid.PlatformStand = true
@@ -780,10 +885,10 @@ function Storm.affect(rover: Model)
 		local tornado = StormInfo.tornado()
 		local center = tornado.position
 		local ef = EFScale.get(tornado.ef)
-		local flat = Vector2.new(position.X - center.X, position.Z - center.Z).Magnitude
+		local distance = Vector2.new(position.X - center.X, position.Z - center.Z).Magnitude
 
 		-- Close enough to a tornado that's properly formed? It grabs the rover.
-		if not ride and tornado.strength >= CAPTURE_MIN_STRENGTH and flat < ef.capture then
+		if not ride and tornado.strength >= CAPTURE_MIN_STRENGTH and distance < ef.capture then
 			findRoots()
 			ride = {
 				age = 0,
@@ -791,8 +896,8 @@ function Storm.affect(rover: Model)
 				extra = rng:NextNumber(0, 4),
 				spin = Vector3.new(
 					rng:NextNumber(-0.9, 0.9) * ef.power,
-					(if rng:NextNumber() < 0.5 then -1 else 1) * RIDE_TURN * ef.power,
-					rng:NextNumber(-0.9, 0.9) * RIDE_TURN * ef.power
+					RIDE_TURN * ef.power,
+					rng:NextNumber(-0.9, 0.9) * ef.power
 				),
 				out = Vector3.new(0, FLING_UP * ef.power, 0),
 			}
@@ -898,10 +1003,10 @@ function Storm.affect(rover: Model)
 
 		-- A tornado's pull starts well before it can grab you, so there's time to drive away
 		local grab = 0
-		if tornado.strength > 0.05 and flat < ef.pull and flat > 0.5 then
-			local inward = Vector3.new(center.X - position.X, 0, center.Z - position.Z) / flat
+		if tornado.strength > 0.05 and distance < ef.pull and distance > 0.5 then
+			local inward = Vector3.new(center.X - position.X, 0, center.Z - position.Z) / distance
 			local spin = Vector3.new(-inward.Z, 0, inward.X)
-			grab = math.clamp((1 - flat / ef.pull) * 2, 0, 1) * tornado.strength
+			grab = math.clamp((1 - distance / ef.pull) * 2, 0, 1) * tornado.strength
 			acceleration += (inward * TORNADO_PULL + spin * TORNADO_SWIRL) * ef.power * grab
 		end
 		rover:SetAttribute("TornadoGrab", grab)

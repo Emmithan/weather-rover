@@ -123,6 +123,11 @@ function LightningFX.strike(ground: Vector3)
 	TweenService:Create(groundLight, fade, { Brightness = 0 }):Play()
 	Debris:AddItem(bolt, 0.6)
 
+	-- Lightning far over the horizon is just a flicker in the distance: no screen flash and no thunder
+	if distance > 750 then
+		return
+	end
+
 	-- Screen flash, stronger when the bolt is close, with a quick double flicker
 	local strength = math.clamp(0.6 * (1 - distance / 700), 0.05, 0.6)
 	task.spawn(function()

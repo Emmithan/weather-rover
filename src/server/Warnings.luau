@@ -20,6 +20,8 @@ local RENEW_BEFORE = 20 -- other warnings are renewed when this little time is l
 local CANCEL_AFTER = 12 -- seconds with nothing to warn about before a Tornado Warning is cancelled
 local FADE_KEEP = 11 -- seconds an ended alert stays on the list, so the map can fade it out
 
+local NOTICE_RANGE = 1500 -- players farther than this from an alert's area aren't sent pop-ups about it
+
 local DEFAULT_SCENARIO = { warned = true, svrDelay = 0, tornado = "normal", lead = 45, lateBy = 10 }
 
 local WHY = {
@@ -114,6 +116,11 @@ local function notify(warning, action: string, text: string)
 	for _, player in Players:GetPlayers() do
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 		local covered = root ~= nil and WarningInfo.contains(warning, root.Position.X, root.Position.Z)
+		local near = root ~= nil and WarningInfo.distanceTo(warning, root.Position.X, root.Position.Z) < NOTICE_RANGE
+		local emergency = action == "upgraded" and (warning.threat or 0) >= 3
+		if not (covered or near or emergency) then
+			continue
+		end
 		noticeEvent:FireClient(player, {
 			kind = warning.kind,
 			action = action,
@@ -326,7 +333,7 @@ local function handle(s)
 	end
 
 	-- Flash Flood Warning: heavy rain falling on ground that's already soaked (showers can cause one too)
-	local wetness = ReplicatedStorage:GetAttribute("GroundWetness") or 0
+	local wetness = math.clamp((s.activeTime or 0) / 90, 0, 1) -- how long this storm has been dumping rain
 	local ffw = find("ffw", s.id)
 	local layout = StormInfo.layout(s)
 	local wantFfw = (s.phase == "active" or s.phase == "fading") and s.intensity >= 0.4 and wetness >= FLOOD_WETNESS and #layout.rain > 0

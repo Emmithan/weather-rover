@@ -1,6 +1,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
+local HttpService = game:GetService("HttpService")
 
 local World = require(script.Parent.World)
 local Weather = require(ReplicatedStorage.Shared.Weather)
@@ -46,10 +47,10 @@ local function measure(position: Vector3, player: Player)
 	}
 end
 
-local SITE_COUNT = 40 --original = 12
+local SITE_COUNT = 20 --original = 12
 local COLLECT_RADIUS = 14 -- how close the rover must be, in studs
 local COLLECT_HEIGHT = 40 -- how far above or below a beacon's base still counts
-local MIN_SPACING = 260 -- minimum distance between sites --original = 70
+local MIN_SPACING = 500 -- minimum distance between sites --original = 70
 local MAP_LIMIT = 1750 -- keep sites away from the map edge --original = 210 for a 512 map size
 local SEED = 42 -- change for a different site layout --original seed = 42
 
@@ -106,6 +107,12 @@ function Sites.create()
 	end
 
 	folder:SetAttribute("Total", #sites)
+	-- The positions go out as one value, so a player's minimap and compass never depend on 40 beacons all arriving
+	local data = table.create(#sites)
+	for _, site in sites do
+		table.insert(data, { site.id, math.floor(site.position.X + 0.5), math.floor(site.position.Z + 0.5) })
+	end
+	ReplicatedStorage:SetAttribute("SiteData", HttpService:JSONEncode(data))
 	folder.Parent = workspace
 	print(string.format("[Sites] %d survey sites placed", #sites))
 end

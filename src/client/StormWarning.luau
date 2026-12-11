@@ -11,6 +11,7 @@ local CALM = Color3.fromRGB(120, 220, 150)
 local WATCH = Color3.fromRGB(255, 190, 60)
 local DANGER = Color3.fromRGB(255, 90, 80)
 local RAIN = Color3.fromRGB(110, 190, 255)
+local FAR_STORM = 1400 -- a storm this far away isn't a threat, so the panel just says where it is
 
 -- Compass direction from one point to another (north is toward -Z, east is +X)
 local function compass(from: Vector3, to: Vector3): string
@@ -111,7 +112,10 @@ function StormWarning.start()
 		local more = if others > 0 then string.format("  (+%d more)", others) else ""
 
 		local status, color
-		if not info.severe then
+
+		if edge > FAR_STORM then
+			status, color = "CLEAR SKIES HERE", CALM
+		elseif not info.severe then
 			-- Showers: wet, but harmless
 			if zones.rain > 0.3 then
 				status, color = "HEAVY RAIN", RAIN

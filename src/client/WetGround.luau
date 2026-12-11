@@ -2,6 +2,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local BiomeVisuals = require(script.Parent.BiomeVisuals)
+local Wetness = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Wetness"))
 
 local WetGround = {}
 
@@ -44,8 +45,8 @@ function WetGround.start()
 	end
 
 	RunService.Heartbeat:Connect(function(dt)
-		local target = ReplicatedStorage:GetAttribute("GroundWetness") or 0
-		wetness += (target - wetness) * math.min(dt * 1.5, 1)
+		wetness = Wetness.get()
+		wetness = Wetness.get()
 		frost += (BiomeVisuals.state.frost - frost) * math.min(dt * 0.5, 1)
 
 		if math.abs(wetness - appliedWet) >= CHANGE_STEP or math.abs(frost - appliedFrost) >= CHANGE_STEP then

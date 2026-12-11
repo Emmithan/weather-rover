@@ -5,6 +5,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local StormInfo = require(Shared:WaitForChild("StormInfo"))
 local Climate = require(Shared:WaitForChild("Climate"))
+local Wetness = require(Shared:WaitForChild("Wetness"))
 
 local BiomeVisuals = {}
 
@@ -345,7 +346,7 @@ function BiomeVisuals.start()
 			sampleTimer = 0
 			local t = Climate.time()
 			local clock = Lighting.ClockTime
-			local wet = ReplicatedStorage:GetAttribute("GroundWetness") or 0
+			local wet = Wetness.get()
 
 			local rain = StormInfo.intensityAt(position)
 			target.snow = Climate.snowAt(position, rain, t, clock)

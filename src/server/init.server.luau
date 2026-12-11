@@ -23,7 +23,6 @@ local Sirens = require(script.Sirens)
 local Progress = require(script.Progress)
 local Horn = require(script.Horn)
 
-
 -- Nobody spawns until the terrain exists, or they'd fall into the void
 Players.CharacterAutoLoads = false
 
@@ -38,25 +37,33 @@ RunService.Heartbeat:Connect(function(dt)
 	Lighting.ClockTime = (Lighting.ClockTime + dt * 0.05) % 24
 end)
 
+-- PHASE 1: everything the players' screens wait for.
+-- None of this needs the finished terrain (the sites, stations, sirens and storms all work from the
+-- terrain formula), so it's all created right away, before the slow terrain build starts.
+-- That way a client never waits on something that doesn't exist yet.
 Progress.start()
 Horn.start()
-World.generate()
 World.publishMap()
 
-Sites.create()
-task.spawn(Vegetation.create)
-Vegetation.start()
-task.spawn(Puddles.create)
-Puddles.start()
+Sites.create() -- the survey beacons and their weather stations
+Sirens.create()
+Puddles.prepare()
+Vegetation.start() -- after Sites and Sirens exist, so plants keep clear of them (it only builds near players)
 Balloons.start()
 Sites.start(readingEvent)
 FieldLaunch.start(readingEvent)
-Sirens.create()
 Storm.start()
 Warnings.start()
 TornadoData.start()
 DamagePaths.start()
 DamageSurvey.start()
+
+-- PHASE 2: the terrain itself (this is the slow part, and the loading screen follows its progress)
+World.generate()
+
+-- Puddles need to raycast against the finished terrain
+task.spawn(Puddles.create)
+Puddles.start()
 
 local roverOf: { [Player]: Model } = {}
 local slotOf: { [Player]: number } = {}

@@ -53,7 +53,7 @@ function Sounding.sample(position: Vector3, groundY: number, clock: number)
 	local _, biome = Climate.ground(x, z)
 	local info = Climate.INFO[biome]
 	local humid = if info then info.humid else 0.2
-	local wet = ReplicatedStorage:GetAttribute("GroundWetness") or 0
+	local wet = StormInfo.intensityAt(position, StormInfo.widen(StormInfo.get(), 1.4))
 	local rh = 28 + 40 * humid + 24 * wet - 0.012 * h
 
 	local cloud = false
