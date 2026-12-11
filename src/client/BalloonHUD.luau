@@ -6,6 +6,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Sounding = require(Shared:WaitForChild("Sounding"))
 local MapData = require(script.Parent.MapData)
+local SoundingTab = require(script.Parent.SoundingTab)
 
 local BalloonHUD = {}
 
@@ -17,7 +18,7 @@ local RED = Color3.fromRGB(255, 100, 90)
 local MUTED = Color3.fromRGB(170, 180, 192)
 local GRAY = Color3.fromRGB(110, 118, 128)
 
-local CARD_TIME = 16 -- seconds the result card stays up
+local CARD_TIME = 10 -- seconds the result card stays up
 local CW, CH = 260, 180 -- size of the temperature chart
 local WW = 120 -- width of the wind chart
 
@@ -128,7 +129,8 @@ function BalloonHUD.start()
 			row.label.Visible = b ~= nil
 			row.back.Visible = b ~= nil
 			if b then
-				row.label.Text = string.format("SITE %d   %d / %d studs", b.s, b.a, b.t)
+				local name = if b.f then (if b.ar then "ARMORED" else "FIELD") else "SITE " .. b.s
+				row.label.Text = string.format("%s   %d / %d studs", name, b.a, b.t)
 				row.fill.Size = UDim2.fromScale(math.clamp(b.a / b.t, 0, 1), 1)
 			end
 		end
@@ -165,7 +167,7 @@ function BalloonHUD.start()
 		local c = new("CanvasGroup", {
 			AnchorPoint = Vector2.new(0.5, 0),
 			Position = UDim2.new(0.5, 0, 0.1, 0),
-			Size = UDim2.fromOffset(620, 372),
+			Size = UDim2.fromOffset(620, 376),
 			BackgroundColor3 = DARK,
 			BackgroundTransparency = 0.06,
 			BorderSizePixel = 0,
@@ -182,8 +184,8 @@ function BalloonHUD.start()
 			TextSize = 21,
 			TextColor3 = if sum.complete then Color3.new(1, 1, 1) else AMBER,
 			Text = if sum.complete
-				then string.format("SOUNDING COMPLETE - SITE %d", r.siteId)
-				else string.format("BALLOON LOST - SITE %d (%s)", r.siteId, REASONS[sum.reason or "error"] or "lost"),
+				then string.format("SOUNDING COMPLETE - %s", if r.field then "FIELD LAUNCH" else "SITE " .. r.siteId)
+				else string.format("BALLOON LOST - %s (%s)", if r.field then "FIELD LAUNCH" else "SITE " .. r.siteId, REASONS[sum.reason or "error"] or "lost"),
 		})
 
 		local n = #prof.h
@@ -321,12 +323,45 @@ function BalloonHUD.start()
 		})
 		text(c, {
 			Position = UDim2.fromOffset(22, 318),
-			Size = UDim2.new(1, -34, 0, 30),
+			Size = UDim2.new(1, -190, 0, 30),
 			Font = Enum.Font.GothamBold,
-			TextSize = 22,
+			TextSize = 20,
 			TextColor3 = CYAN,
 			Text = string.format("+%d credits   (balloon bonus x%.2f)", r.points or 0, r.balloonBonus or 1),
 		})
+		if r.parts and r.parts > 0 then
+			text(c, {
+				Position = UDim2.fromOffset(22, 348),
+				Size = UDim2.new(1, -34, 0, 16),
+				TextSize = 12,
+				TextColor3 = MUTED,
+				Text = string.format("+%d sonde parts   -   press C to craft field balloon kits", r.parts),
+			})
+		end
+
+		-- Keep this flight's whole profile in the Journal's SOUNDINGS tab
+		if r.time and #prof.h >= 2 then
+			local keep = new("TextButton", {
+				AnchorPoint = Vector2.new(1, 0),
+				Position = UDim2.new(1, -14, 0, 318),
+				Size = UDim2.fromOffset(150, 30),
+				BackgroundColor3 = Color3.fromRGB(0, 150, 190),
+				BorderSizePixel = 0,
+				Font = Enum.Font.GothamBold,
+				TextSize = 14,
+				TextColor3 = Color3.new(1, 1, 1),
+				Text = "SAVE PROFILE",
+			}, c)
+			new("UICorner", { CornerRadius = UDim.new(0, 6) }, keep)
+			keep.Activated:Connect(function()
+				keep.Text = "SAVING..."
+				task.spawn(function()
+					local ok = SoundingTab.save(r.time)
+					keep.Text = if ok then "SAVED" else "NOT SAVED"
+					keep.BackgroundColor3 = if ok then Color3.fromRGB(60, 120, 80) else Color3.fromRGB(110, 70, 70)
+				end)
+			end)
+		end
 
 		TweenService:Create(c, TweenInfo.new(0.3), { GroupTransparency = 0 }):Play()
 		task.delay(CARD_TIME, function()
@@ -363,7 +398,9 @@ function BalloonHUD.start()
 
 			toastId += 1
 			local id = toastId
-			toast.Text = string.format("BALLOON LAUNCHED - SITE %d", r.siteId)
+			toast.Text = if r.field
+				then (if r.armored then "ARMORED BALLOON LAUNCHED" else "FIELD BALLOON LAUNCHED")
+				else string.format("BALLOON LAUNCHED - SITE %d", r.siteId)
 			toast.TextTransparency = 0
 			task.delay(3, function()
 				if toastId == id then

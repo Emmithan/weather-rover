@@ -76,7 +76,9 @@ function HUD.start()
 	local toastId = 0
 
 	readingEvent.OnClientEvent:Connect(function(reading)
-		countLabel.Text = string.format("Sites surveyed: %d / %d", reading.collected, reading.total)
+		if reading.collected then
+			countLabel.Text = string.format("Sites surveyed: %d / %d", reading.collected, reading.total)
+		end
 		readingLabel.Text = string.format(
 			"%.1f °C  |  %.1f hPa  |  %.1f m/s",
 			reading.temperature,

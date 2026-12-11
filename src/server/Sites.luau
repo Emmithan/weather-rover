@@ -140,6 +140,9 @@ function Sites.start(readingEvent: RemoteEvent)
 				reading.profile = result.profile
 				bonus = Sounding.bonus(result.summary)
 				reading.balloonBonus = bonus
+				-- Every sounding that comes home supplies sonde parts for crafting field balloon kits
+				reading.parts = if result.summary.complete then 2 else 1
+				Progress.addParts(player, reading.parts)
 			end
 
 			reading.points = Progress.award(player, reading, bonus)

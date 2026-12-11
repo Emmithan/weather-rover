@@ -13,15 +13,18 @@ local Storm = require(script.Parent.Storm)
 local Balloons = {}
 
 -- Flight
-local INFLATE = 3 -- seconds spent filling at the launch circle
+local INFLATE = 3 -- seconds spent filling at the launch point
 local SAMPLE_EVERY = 0.2 -- seconds between measurements of the wind it's drifting in
 local DRIFT = 0.4 -- how far a balloon drifts for each mph of wind, per second (studs)
 local MAX_AGE = 150 -- a balloon that hasn't burst by now is brought down
 local MAX_FLIGHTS = 12 -- balloons in the air at once, across all players
+local MAX_FIELD_PER_PLAYER = 3 -- field balloons one player can have up at once
 local START_SIZE = 6
 local END_SIZE = 13 -- balloons expand as they rise
 
--- Hazards
+Balloons.MAX_FIELD = MAX_FIELD_PER_PLAYER
+
+-- Hazards (an armored balloon shrugs off hail and lightning, but not a tornado)
 local TORNADO_KILL = 75 -- a tornado this close (studs) destroys a balloon
 local HAIL_POP = 0.45 -- a balloon is shredded in a hail core this strong...
 local HAIL_MIN_HEIGHT = 140 -- ...once it's this high up
@@ -36,6 +39,7 @@ local COLORS = {
 	Color3.fromRGB(230, 150, 255),
 	Color3.fromRGB(255, 170, 90),
 }
+local ARMOR_COLOR = Color3.fromRGB(198, 204, 214)
 
 local flights = {}
 local remote: RemoteEvent? = nil
@@ -82,7 +86,9 @@ local function burst(f, reason: string)
 		Debris:AddItem(piece, 6)
 	end
 
-	Stations.setAloft(f.site.id, -1)
+	if f.siteId > 0 then
+		Stations.setAloft(f.siteId, -1)
+	end
 
 	-- Make sure there's at least one observation to report
 	if #f.samples == 0 then
@@ -93,7 +99,12 @@ local function burst(f, reason: string)
 		summary = Sounding.summarize(f.samples, Sounding.TOP, complete, reason),
 		profile = Sounding.pack(f.samples),
 	}
-	print(string.format("[Balloons] site %d balloon %s at %d studs", f.site.id, if complete then "reached the top" else "lost (" .. reason .. ")", math.floor(f.h)))
+	print(string.format(
+		"[Balloons] %s balloon %s at %d studs",
+		if f.siteId > 0 then "site " .. f.siteId else (if f.armored then "armored field" else "field"),
+		if complete then "reached the top" else "lost (" .. reason .. ")",
+		math.floor(f.h)
+	))
 	f.onDone(result)
 end
 
@@ -102,7 +113,7 @@ local function step(f, dt: number)
 	local clock = Lighting.ClockTime
 	local t = os.clock()
 
-	-- Filling at the launch circle
+	-- Filling at the launch point
 	if f.age < INFLATE then
 		local fill = smooth(f.age / INFLATE)
 		f.balloon.Size = Vector3.one * (START_SIZE * (0.3 + 0.7 * fill))
@@ -125,7 +136,11 @@ local function step(f, dt: number)
 	end
 
 	-- Rise, and drift with the wind (the higher it is, the more it's carried)
-	f.pos += Vector3.new(f.last.vx * DRIFT * smooth(f.h / 120), Sounding.RISE * (0.92 + 0.08 * math.sin(t * 0.7 + f.phase)), f.last.vz * DRIFT * smooth(f.h / 120)) * dt
+	f.pos += Vector3.new(
+		f.last.vx * DRIFT * smooth(f.h / 120),
+		Sounding.RISE * (0.92 + 0.08 * math.sin(t * 0.7 + f.phase)),
+		f.last.vz * DRIFT * smooth(f.h / 120)
+	) * dt
 
 	-- Expand as the air thins, and sway under the balloon
 	local size = START_SIZE + (END_SIZE - START_SIZE) * math.clamp(f.h / Sounding.TOP, 0, 1)
@@ -141,7 +156,7 @@ local function step(f, dt: number)
 		burst(f, "test")
 	elseif tornado.strength > 0.3 and flatDistance(f.pos, tornado.position) < TORNADO_KILL then
 		burst(f, "tornado")
-	elseif f.last.hail > HAIL_POP and f.pos.Y > HAIL_MIN_HEIGHT then
+	elseif f.last.hail > HAIL_POP and f.pos.Y > HAIL_MIN_HEIGHT and not f.armored then
 		burst(f, "hail")
 	elseif f.struck then
 		burst(f, "lightning")
@@ -150,22 +165,23 @@ local function step(f, dt: number)
 	end
 end
 
--- Starts a balloon from a site's station. onDone(result) runs when it bursts. Returns false if it couldn't launch.
-function Balloons.launch(player: Player, site, onDone: (any) -> ()): boolean
-	local station = Stations.get(site.id)
-	if not station or #flights >= MAX_FLIGHTS then
-		return false
+-- Starts a balloon. spec = { siteId (0 for a field launch), start (where it launches from), groundY, armored }.
+-- onDone(result) runs when it bursts.
+local function spawn(player: Player, spec, onDone: (any) -> ()): (boolean, string?)
+	if #flights >= MAX_FLIGHTS then
+		return false, "Too many balloons are aloft right now"
 	end
 
 	local model = Instance.new("Model")
 	model.Name = "WeatherBalloon"
+	local start: Vector3 = spec.start
 
 	local function part(name: string, shape: Enum.PartType, size: Vector3, offset: Vector3, color: Color3, material: Enum.Material): Part
 		local p = Instance.new("Part")
 		p.Name = name
 		p.Shape = shape
 		p.Size = size
-		p.CFrame = CFrame.new(station.launch + offset)
+		p.CFrame = CFrame.new(start + offset)
 		p.Color = color
 		p.Material = material
 		p.Anchored = true
@@ -179,22 +195,40 @@ function Balloons.launch(player: Player, site, onDone: (any) -> ()): boolean
 		return p
 	end
 
-	local balloon = part("Balloon", Enum.PartType.Ball, Vector3.one * START_SIZE * 0.3, Vector3.zero, COLORS[player.UserId % #COLORS + 1], Enum.Material.SmoothPlastic)
+	local color = if spec.armored then ARMOR_COLOR else COLORS[player.UserId % #COLORS + 1]
+	local balloon = part(
+		"Balloon",
+		Enum.PartType.Ball,
+		Vector3.one * START_SIZE * 0.3,
+		Vector3.zero,
+		color,
+		if spec.armored then Enum.Material.Metal else Enum.Material.SmoothPlastic
+	)
+	if spec.armored then
+		balloon.Reflectance = 0.2
+	end
 	part("String", Enum.PartType.Block, Vector3.new(0.12, 10, 0.12), Vector3.new(0, -8, 0), Color3.fromRGB(235, 235, 235), Enum.Material.SmoothPlastic)
 	local payload = part("Payload", Enum.PartType.Block, Vector3.new(1.1, 0.9, 1.1), Vector3.new(0, -13.8, 0), Color3.fromRGB(236, 238, 240), Enum.Material.SmoothPlastic)
 	part("Beacon", Enum.PartType.Ball, Vector3.one * 0.35, Vector3.new(0, -14.4, 0), Color3.fromRGB(255, 170, 40), Enum.Material.Neon)
 	model.PrimaryPart = balloon
+
+	-- The minimap reads these to draw the balloon
+	model:SetAttribute("OwnerUserId", player.UserId)
+	model:SetAttribute("SiteId", spec.siteId)
+	model:SetAttribute("Launch", start)
+	model:SetAttribute("Armored", spec.armored)
 	model.Parent = workspace
 
 	table.insert(flights, {
 		player = player,
-		site = site,
+		siteId = spec.siteId,
+		armored = spec.armored,
 		model = model,
 		balloon = balloon,
 		payload = payload,
 		onDone = onDone,
-		pos = station.launch,
-		groundY = station.ground,
+		pos = start,
+		groundY = spec.groundY,
 		h = 0,
 		age = 0,
 		timer = 0,
@@ -206,11 +240,49 @@ function Balloons.launch(player: Player, site, onDone: (any) -> ()): boolean
 		phase = rng:NextNumber(0, math.pi * 2),
 	})
 
-	Stations.setAloft(site.id, 1)
 	if remote then
-		remote:FireClient(player, { kind = "launch", siteId = site.id, top = Sounding.TOP })
+		remote:FireClient(player, {
+			kind = "launch",
+			siteId = spec.siteId,
+			top = Sounding.TOP,
+			field = spec.siteId == 0,
+			armored = spec.armored,
+		})
 	end
-	return true
+	return true, nil
+end
+
+-- How many field balloons a player has in the air
+function Balloons.fieldAloft(player: Player): number
+	local count = 0
+	for _, f in flights do
+		if f.player == player and f.siteId == 0 and not f.done then
+			count += 1
+		end
+	end
+	return count
+end
+
+-- A balloon from a site's weather station
+function Balloons.launch(player: Player, site, onDone: (any) -> ()): (boolean, string?)
+	local station = Stations.get(site.id)
+	if not station then
+		return false, "No station"
+	end
+
+	local ok, message = spawn(player, { siteId = site.id, start = station.launch, groundY = station.ground, armored = false }, onDone)
+	if ok then
+		Stations.setAloft(site.id, 1)
+	end
+	return ok, message
+end
+
+-- A balloon from anywhere (a field kit)
+function Balloons.launchField(player: Player, armored: boolean, position: Vector3, groundY: number, onDone: (any) -> ()): (boolean, string?)
+	if Balloons.fieldAloft(player) >= MAX_FIELD_PER_PLAYER then
+		return false, string.format("You already have %d field balloons up", MAX_FIELD_PER_PLAYER)
+	end
+	return spawn(player, { siteId = 0, start = position, groundY = groundY, armored = armored }, onDone)
 end
 
 function Balloons.start()
@@ -219,10 +291,16 @@ function Balloons.start()
 	event.Parent = ReplicatedStorage
 	remote = event
 
-	-- Lightning near a balloon high in the air may take it out
+	-- Lightning near a balloon high in the air may take it out (armored balloons are protected)
 	Storm.Struck.Event:Connect(function(position: Vector3)
 		for _, f in flights do
-			if not f.done and f.h > 100 and flatDistance(f.pos, position) < STRIKE_RADIUS and rng:NextNumber() < STRIKE_CHANCE then
+			if
+				not f.done
+				and not f.armored
+				and f.h > 100
+				and flatDistance(f.pos, position) < STRIKE_RADIUS
+				and rng:NextNumber() < STRIKE_CHANCE
+			then
 				f.struck = true
 			end
 		end
@@ -257,7 +335,13 @@ function Balloons.start()
 				local list = {}
 				for _, f in flights do
 					if f.player == player and not f.done then
-						table.insert(list, { s = f.site.id, a = math.floor(f.h), t = Sounding.TOP })
+						table.insert(list, {
+							s = f.siteId,
+							a = math.floor(f.h),
+							t = Sounding.TOP,
+							f = if f.siteId == 0 then 1 else nil,
+							ar = if f.armored then 1 else nil,
+						})
 					end
 				end
 

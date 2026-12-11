@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local EFScale = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("EFScale"))
+local SoundingTab = require(script.Parent.SoundingTab)
 
 local Journal = {}
 
@@ -113,7 +114,7 @@ function Journal.start()
 	-- Tab buttons
 	local logTab = new("TextButton", {
 		Position = UDim2.fromOffset(20, 48),
-		Size = UDim2.fromOffset(120, 30),
+		Size = UDim2.fromOffset(112, 30),
 		BorderSizePixel = 0,
 		Font = Enum.Font.GothamBold,
 		TextSize = 14,
@@ -123,8 +124,8 @@ function Journal.start()
 	new("UICorner", { CornerRadius = UDim.new(0, 6) }, logTab)
 
 	local surveysTab = new("TextButton", {
-		Position = UDim2.fromOffset(148, 48),
-		Size = UDim2.fromOffset(120, 30),
+		Position = UDim2.fromOffset(138, 48),
+		Size = UDim2.fromOffset(112, 30),
 		BorderSizePixel = 0,
 		Font = Enum.Font.GothamBold,
 		TextSize = 14,
@@ -133,9 +134,20 @@ function Journal.start()
 	}, window)
 	new("UICorner", { CornerRadius = UDim.new(0, 6) }, surveysTab)
 
+	local soundingsTab = new("TextButton", {
+		Position = UDim2.fromOffset(256, 48),
+		Size = UDim2.fromOffset(112, 30),
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamBold,
+		TextSize = 14,
+		TextColor3 = Color3.new(1, 1, 1),
+		Text = "SOUNDINGS",
+	}, window)
+	new("UICorner", { CornerRadius = UDim.new(0, 6) }, soundingsTab)
+
 	local patternsTab = new("TextButton", {
-		Position = UDim2.fromOffset(276, 48),
-		Size = UDim2.fromOffset(120, 30),
+		Position = UDim2.fromOffset(374, 48),
+		Size = UDim2.fromOffset(112, 30),
 		BorderSizePixel = 0,
 		Font = Enum.Font.GothamBold,
 		TextSize = 14,
@@ -212,8 +224,8 @@ function Journal.start()
 				Text = if entry.ef
 					then string.format("EF%d TORNADO  -  %d mph  -  %s", entry.ef, entry.mph or 0, clockText(entry.clock))
 					else string.format(
-						"Site %d  -  %s%s",
-						entry.site,
+						"%s  -  %s%s",
+						if entry.fld then "Field launch" else "Site " .. entry.site,
 						clockText(entry.clock),
 						if entry.bal then "  -  BALLOON " .. entry.bal.top .. " studs" else ""
 					),
@@ -480,12 +492,14 @@ function Journal.start()
 		stale = false
 		countLabel.Text = if tab == "surveys"
 			then string.format("%d survey%s", #surveys, if #surveys == 1 then "" else "s")
+			elseif tab == "soundings" then SoundingTab.summary()
 			else string.format("%d reading%s", #entries, if #entries == 1 then "" else "s")
 
 		local active = Color3.fromRGB(0, 150, 190)
 		local idle = Color3.fromRGB(45, 55, 70)
 		logTab.BackgroundColor3 = if tab == "log" then active else idle
 		surveysTab.BackgroundColor3 = if tab == "surveys" then active else idle
+		soundingsTab.BackgroundColor3 = if tab == "soundings" then active else idle
 		patternsTab.BackgroundColor3 = if tab == "patterns" then active else idle
 
 		clearContent()
@@ -493,6 +507,8 @@ function Journal.start()
 			buildLog()
 		elseif tab == "surveys" then
 			buildSurveys()
+		elseif tab == "soundings" then
+			SoundingTab.build(content, refresh)
 		else
 			buildPatterns()
 		end
@@ -511,6 +527,11 @@ function Journal.start()
 	end)
 	surveysTab.Activated:Connect(function()
 		tab = "surveys"
+		refresh()
+	end)
+	soundingsTab.Activated:Connect(function()
+		tab = "soundings"
+		SoundingTab.reset()
 		refresh()
 	end)
 	patternsTab.Activated:Connect(function()
@@ -536,6 +557,7 @@ function Journal.start()
 			cond = reading.conditions,
 			clock = reading.clock or 0,
 			bal = if reading.balloon then { top = math.floor(reading.balloon.top + 0.5) } else nil,
+			fld = reading.field,
 		})
 		stale = true
 		if window.Visible then
@@ -633,6 +655,13 @@ function Journal.start()
 				return
 			end
 			task.wait(1)
+		end
+	end)
+
+	-- Balloon soundings: the saved ones load at start, and each new flight is added as it arrives
+	SoundingTab.start(function()
+		if window.Visible and tab == "soundings" then
+			refresh()
 		end
 	end)
 
