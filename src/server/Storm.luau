@@ -45,11 +45,11 @@ local INITIAL_SEVERE = 0
 local INITIAL_SHOWERS = 1
 
 -- New storms form on their own timers, anywhere on the map
-local FIRST_STORM_DELAY = 150 -- seconds before the first newly forming severe storm
-local SEVERE_GAP = { 120, 300 } -- random wait between severe storms
+local FIRST_STORM_DELAY = 180 -- seconds before the first newly forming severe storm
+local SEVERE_GAP = { 180, 600 } -- random wait between severe storms
 local MAX_SEVERE = 3 -- most severe storms alive at once
-local FIRST_SHOWER_DELAY = 90
-local SHOWER_GAP = { 60, 200 }
+local FIRST_SHOWER_DELAY = 60
+local SHOWER_GAP = { 180, 600 }
 local MAX_SHOWERS = 3
 
 -- Where storms form and how they roam
