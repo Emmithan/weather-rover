@@ -8,6 +8,7 @@ local EFScale = require(ReplicatedStorage.Shared.EFScale)
 local World = require(script.Parent.World)
 local Climate = require(ReplicatedStorage.Shared.Climate)
 local Puddles = require(script.Parent.Puddles)
+local GlobalWind = require(ReplicatedStorage.Shared.GlobalWind)
 
 local Storm = {}
 
@@ -56,10 +57,12 @@ local MAX_SHOWERS = 3
 local SPAWN_LIMIT = 1500 -- storms form within this distance of the middle of the map (the map is 2048 each way)
 local SPAWN_CLEARANCE = 700 -- a new storm's edge forms at least this far from every player
 local STORM_SPACING = 400 -- ...and this far from other storms
-local WANDER = 0.004 -- how much a storm's heading bends (radians per second at most; lower = straighter paths)
-local SOFT_LIMIT = 1450 -- storms start turning back inward beyond this distance from the middle
-local HARD_LIMIT = 1800 -- ...and turn back hard at this distance
-local RETURN_RATE = 0.35 -- how sharply they turn back inward
+local UPWIND = 700 -- new storms form up to this far upwind of where they would otherwise appear
+local TURN_RATE = 0.012 -- how fast a storm swings round to a new steering direction (radians per second)
+local DEV_SPREAD = 8 -- each storm drifts off the steering direction by a few degrees of its own
+local EXIT_LIMIT = 1900 -- a storm this far from the middle of the map has left it, and fades away
+-- Degrees to the right of the steering wind that each kind of storm tracks (supercells peel off to the right)
+local DEVIATION = { supercell = 15, squall = 0, multicell = -5, pulse = 0, shower = 0, thundershower = 0 }
 local NEAR_DISTANCE = 450 -- storms spawned "near" a player form this far beyond their own radius
 
 -- Effects on the rover
@@ -209,6 +212,9 @@ function Storm.start()
 
 		for _ = 1, 40 do
 			local candidate = Vector3.new(rng:NextNumber(-SPAWN_LIMIT, SPAWN_LIMIT), 0, rng:NextNumber(-SPAWN_LIMIT, SPAWN_LIMIT))
+			-- Storms form upwind, so the steering wind carries them across the map
+			candidate -= GlobalWind.direction() * rng:NextNumber(0, UPWIND)
+			candidate = Vector3.new(math.clamp(candidate.X, -SPAWN_LIMIT, SPAWN_LIMIT), 0, math.clamp(candidate.Z, -SPAWN_LIMIT, SPAWN_LIMIT))
 			local score = math.huge
 			for _, point in awayFrom do
 				score = math.min(score, flat(candidate, point) - SPAWN_CLEARANCE - reach)
@@ -357,12 +363,15 @@ function Storm.start()
 			center = pickSpawn(radius, stretch, if opts.mature then { Vector3.zero } else playerPositions())
 			aim = Vector3.new(rng:NextNumber(-600, 600), 0, rng:NextNumber(-600, 600))
 		end
-		local toward = aim - center
-		if toward.Magnitude < 100 then
-			toward = Vector3.new(rng:NextNumber(-1, 1), 0, rng:NextNumber(-1, 1))
-		end
-		if toward.Magnitude < 0.01 then
-			toward = Vector3.xAxis
+		-- Storms move with the steering wind, a little to one side depending on the kind of storm.
+		-- A storm formed "near" a player is a testing helper: it heads for them and ignores the wind.
+		local dev = (DEVIATION[kind] or 0) + rng:NextNumber(-DEV_SPREAD, DEV_SPREAD)
+		local toward = CFrame.Angles(0, -math.rad(dev), 0):VectorToWorldSpace(GlobalWind.direction())
+		if opts.near then
+			toward = aim - center
+			if toward.Magnitude < 1 then
+				toward = Vector3.xAxis
+			end
 		end
 
 		local storm = {
@@ -391,6 +400,8 @@ function Storm.start()
 			ef = nil, -- the tornado's EF rating (storms that never make one leave this empty)
 			peakMph = nil, -- its strongest winds
 			touched = false,
+			dev = dev,
+			free = opts.near == true, -- ignores the steering wind
 		}
 		nextId += 1
 
@@ -562,19 +573,25 @@ function Storm.start()
 			local s = storms[index]
 			local info = TYPES[s.kind]
 
-			-- Roaming: the storm drifts and bends slowly, and turns back inward when it nears the edge of the map
+			-- The steering wind carries the storm: it swings toward the wind's direction (plus its own deviation)
+			-- and moves faster or slower as the wind does
 			local heading = math.atan2(s.direction.Z, s.direction.X)
-			heading += math.noise(now * 0.013 + s.id * 7.31, 3.7) * 2 * WANDER * dt
-			local out = math.max(math.abs(s.center.X), math.abs(s.center.Z))
-			if out > SOFT_LIMIT then
-				local inward = math.atan2(-s.center.Z, -s.center.X)
-				local diff = (inward - heading + math.pi) % (math.pi * 2) - math.pi
-				heading += diff * math.clamp((out - SOFT_LIMIT) / (HARD_LIMIT - SOFT_LIMIT), 0, 1) * RETURN_RATE * dt
+			if not s.free then
+				local want = CFrame.Angles(0, -math.rad(s.dev), 0):VectorToWorldSpace(GlobalWind.direction())
+				local diff = (math.atan2(want.Z, want.X) - heading + math.pi) % (math.pi * 2) - math.pi
+				heading += math.clamp(diff, -TURN_RATE * dt, TURN_RATE * dt)
 			end
 			s.direction = Vector3.new(math.cos(heading), 0, math.sin(heading))
 
+			-- A storm that has drifted off the map just fades away
+			if math.max(math.abs(s.center.X), math.abs(s.center.Z)) > EXIT_LIMIT and s.phase ~= "fading" then
+				s.fadeFrom = s.intensity
+				s.phase, s.phaseTime = "fading", 0
+				s.fadeLength = math.min(s.fadeLength, 45)
+			end
+
 			s.phaseTime += dt
-			s.center += s.direction * info.speed * dt
+			s.center += s.direction * info.speed * (if s.free then 1 else GlobalWind.factor()) * dt
 
 			local length = if s.phase == "forming" then s.phaseLength elseif s.phase == "active" then s.activeLength else s.fadeLength
 			local progress = math.clamp(s.phaseTime / length, 0, 1)
@@ -591,7 +608,7 @@ function Storm.start()
 					s.phase, s.phaseTime = "fading", 0
 				end
 			else
-				s.intensity = 1 - progress
+				s.intensity = (s.fadeFrom or 1) * (1 - progress)
 				if progress >= 1 then
 					table.remove(storms, index)
 					continue

@@ -31,6 +31,8 @@ local MODULES = {
 	"BalloonHUD",
 	"BalloonMap",
 	"FieldKit",
+	"SoundingViewer",
+	"SteeringReadout",
 	"WarningHUD",
 	"WarningNotices",
 	"Sirens",

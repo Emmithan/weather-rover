@@ -6,6 +6,7 @@ local StormInfo = require(ReplicatedStorage.Shared.StormInfo)
 local WarningInfo = require(ReplicatedStorage.Shared.WarningInfo)
 local Detection = require(ReplicatedStorage.Shared.Detection)
 local Storm = require(script.Parent.Storm)
+local GlobalWind = require(ReplicatedStorage.Shared.GlobalWind)
 
 local Warnings = {}
 
@@ -200,7 +201,7 @@ local function handle(s)
 		return
 	end
 
-	local speed = info.speed
+	local speed = info.speed * GlobalWind.factor()
 	local R, S = s.radius, s.stretch
 	local L = R * S
 

@@ -9,6 +9,7 @@ local Sounding = require(Shared:WaitForChild("Sounding"))
 local MapData = require(script.Parent.MapData)
 local SoundingTab = require(script.Parent.SoundingTab)
 local Layout = require(script.Parent.Layout)
+local SoundingViewer = require(script.Parent.SoundingViewer)
 
 local BalloonHUD = {}
 
@@ -313,7 +314,7 @@ function BalloonHUD.start()
 			table.insert(findings, { "CLOUD LAYER", Color3.fromRGB(190, 200, 214), string.format("%d - %d studs", math.floor(sum.cloudBase + 0.5), math.floor((sum.cloudTop or sum.cloudBase) + 0.5)) })
 		end
 		if sum.jet then
-			table.insert(findings, { "LOW-LEVEL JET", Color3.fromRGB(255, 140, 50), string.format("%d mph at %d studs", math.floor(sum.maxWind + 0.5), math.floor(sum.maxWindH + 0.5)) })
+			table.insert(findings, { "LOW-LEVEL JET", Color3.fromRGB(255, 140, 50), string.format("%d mph at %d studs", math.floor((sum.jetWind or sum.maxWind) + 0.5), math.floor((sum.jetH or sum.maxWindH) + 0.5)) })
 		elseif sum.shearFlag then
 			table.insert(findings, { "STRONG WIND SHEAR", Color3.fromRGB(255, 140, 50), "winds change fast with height" })
 		end
@@ -401,6 +402,25 @@ function BalloonHUD.start()
 					keep.Text = if ok then "SAVED" else "NOT SAVED"
 					keep.BackgroundColor3 = if ok then Color3.fromRGB(60, 120, 80) else Color3.fromRGB(110, 70, 70)
 				end)
+			end)
+		end
+
+		-- Open the full sounding viewer
+		if #prof.h >= 3 then
+			local view = new("TextButton", {
+				AnchorPoint = Vector2.new(1, 0),
+				Position = UDim2.new(1, -14, 0, 350),
+				Size = UDim2.fromOffset(150, 22),
+				BackgroundColor3 = Color3.fromRGB(45, 55, 70),
+				BorderSizePixel = 0,
+				Font = Enum.Font.GothamBold,
+				TextSize = 12,
+				TextColor3 = Color3.new(1, 1, 1),
+				Text = "OPEN VIEWER",
+			}, c)
+			new("UICorner", { CornerRadius = UDim.new(0, 5) }, view)
+			view.Activated:Connect(function()
+				SoundingViewer.open({ t = r.time, site = r.siteId, field = r.field, sum = sum, prof = prof })
 			end)
 		end
 

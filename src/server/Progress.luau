@@ -87,7 +87,7 @@ end
 
 -- A saved balloon sounding: the summary of what it found, and the whole profile
 local SUMMARY_NUMBERS = { "top", "fraction", "surfaceTemp", "topTemp", "surfacePres", "topPres", "maxWind", "maxWindH", "maxWindDir" }
-local SUMMARY_OPTIONAL = { "inversionBase", "cloudBase", "cloudTop" }
+local SUMMARY_OPTIONAL = { "inversionBase", "cloudBase", "cloudTop", "jetWind", "jetH", "shear06" }
 local SUMMARY_FLAGS = { "inversion", "jet", "shearFlag", "storm", "complete" }
 local PROFILE_KEYS = { "t", "p", "w", "d", "rh" }
 

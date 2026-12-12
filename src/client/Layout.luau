@@ -134,7 +134,7 @@ end
 function Layout.side(): Frame
 	if not stacks.side then
 		stacks.side = build("Layout_Side", 3, {
-			Position = UDim2.fromOffset(16, 12),
+			Position = UDim2.fromOffset(16, 80),
 			Size = UDim2.fromOffset(300, 0),
 		}, {
 			Padding = UDim.new(0, 8),

@@ -15,7 +15,7 @@ local Balloons = {}
 -- Flight
 local INFLATE = 3 -- seconds spent filling at the launch point
 local SAMPLE_EVERY = 0.2 -- seconds between measurements of the wind it's drifting in
-local DRIFT = 0.4 -- how far a balloon drifts for each mph of wind, per second (studs)
+local DRIFT = 0.22 -- how far a balloon drifts for each mph of wind, per second (studs)
 local MAX_AGE = 150 -- a balloon that hasn't burst by now is brought down
 local MAX_FLIGHTS = 12 -- balloons in the air at once, across all players
 local MAX_FIELD_PER_PLAYER = 3 -- field balloons one player can have up at once

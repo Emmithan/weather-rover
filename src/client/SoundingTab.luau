@@ -2,6 +2,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Sounding = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Sounding"))
+local SoundingViewer = require(script.Parent.SoundingViewer)
 
 local SoundingTab = {}
 
@@ -81,7 +82,7 @@ local function findingsOf(sum)
 		table.insert(list, { "CLOUD LAYER", CLOUD, string.format("%d - %d studs", math.floor(sum.cloudBase + 0.5), math.floor((sum.cloudTop or sum.cloudBase) + 0.5)) })
 	end
 	if sum.jet then
-		table.insert(list, { "LOW-LEVEL JET", ORANGE, string.format("%d mph at %d studs", math.floor(sum.maxWind + 0.5), math.floor(sum.maxWindH + 0.5)) })
+		table.insert(list, { "LOW-LEVEL JET", ORANGE, string.format("%d mph at %d studs", math.floor((sum.jetWind or sum.maxWind)+ 0.5), math.floor((sum.jetH or sum.maxWindH) + 0.5)) })
 	elseif sum.shearFlag then
 		table.insert(list, { "STRONG WIND SHEAR", ORANGE, "winds change fast with height" })
 	end
@@ -397,8 +398,7 @@ local function buildList(content: Frame, refresh: () -> ())
 		end)
 
 		row.Activated:Connect(function()
-			viewing = item
-			refresh()
+			SoundingViewer.open(item)
 		end)
 	end
 end
