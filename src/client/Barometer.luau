@@ -7,6 +7,7 @@ local StormInfo = require(Shared:WaitForChild("StormInfo"))
 local Weather = require(Shared:WaitForChild("Weather"))
 local Upgrades = require(Shared:WaitForChild("Upgrades"))
 local BiomeVisuals = require(script.Parent.BiomeVisuals)
+local Layout = require(script.Parent.Layout)
 
 local Barometer = {}
 
@@ -64,6 +65,7 @@ function Barometer.start()
 	gui.Name = "Barometer"
 	gui.ResetOnSpawn = false
 	gui.Parent = playerGui
+	gui = Layout.root(gui)
 
 	-- Sits just above the Weather Watch panel, bottom right
 	local panel = Instance.new("Frame")

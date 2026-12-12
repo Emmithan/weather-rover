@@ -4,6 +4,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local EFScale = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("EFScale"))
+local Layout = require(script.Parent.Layout)
 
 local TornadoReadout = {}
 
@@ -38,6 +39,7 @@ end
 function TornadoReadout.start()
 	local player = Players.LocalPlayer
 	local gui = new("ScreenGui", { Name = "TornadoReadout", ResetOnSpawn = false }, player:WaitForChild("PlayerGui"))
+	gui = Layout.root(gui)
 
 	-- Live instrument panel: just above the credits button on the left
 	local panel = new("Frame", {
@@ -49,6 +51,7 @@ function TornadoReadout.start()
 		BorderSizePixel = 0,
 		Visible = false,
 	}, gui)
+	Layout.dock(panel, 2, "side")
 	new("UICorner", { CornerRadius = UDim.new(0, 8) }, panel)
 	new("UIStroke", { Color = AMBER, Transparency = 0.4, Thickness = 1.5 }, panel)
 
@@ -118,7 +121,7 @@ function TornadoReadout.start()
 		BorderSizePixel = 0,
 		GroupTransparency = 1,
 		Visible = false,
-	}, gui)
+	}, Layout.modal())
 	new("UICorner", { CornerRadius = UDim.new(0, 10) }, card)
 	local cardBar = new("Frame", { Size = UDim2.new(0, 7, 1, 0), BorderSizePixel = 0 }, card)
 	local cardTitle = new("TextLabel", {
@@ -195,6 +198,7 @@ function TornadoReadout.start()
 		TextTransparency = 1,
 		TextStrokeColor3 = Color3.new(0, 0, 0),
 	}, gui)
+	Layout.dock(ratedLabel, 5, "top")
 	local ratedId = 0
 
 	task.spawn(function()

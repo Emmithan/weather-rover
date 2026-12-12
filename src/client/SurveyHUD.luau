@@ -7,6 +7,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local DamageTracks = require(Shared:WaitForChild("DamageTracks"))
 local EFScale = require(Shared:WaitForChild("EFScale"))
 local MapData = require(script.Parent.MapData)
+local Layout = require(script.Parent.Layout)
 
 local SurveyHUD = {}
 
@@ -30,6 +31,7 @@ end
 function SurveyHUD.start()
 	local player = Players.LocalPlayer
 	local gui = new("ScreenGui", { Name = "SurveyHUD", ResetOnSpawn = false }, player:WaitForChild("PlayerGui"))
+	gui = Layout.root(gui)
 
 	-- Progress panel: on the left, under the Upgrades and Journal buttons
 	local panel = new("Frame", {
@@ -40,6 +42,7 @@ function SurveyHUD.start()
 		BorderSizePixel = 0,
 		Visible = false,
 	}, gui)
+	Layout.dock(panel, 5, "side")
 	new("UICorner", { CornerRadius = UDim.new(0, 8) }, panel)
 	local stroke = new("UIStroke", { Color = CYAN, Transparency = 0.4, Thickness = 1.5 }, panel)
 
@@ -99,7 +102,7 @@ function SurveyHUD.start()
 		BorderSizePixel = 0,
 		GroupTransparency = 1,
 		Visible = false,
-	}, gui)
+	}, Layout.modal())
 	new("UICorner", { CornerRadius = UDim.new(0, 10) }, card)
 	local cardBar = new("Frame", { Size = UDim2.new(0, 7, 1, 0), BorderSizePixel = 0 }, card)
 	local cardTitle = new("TextLabel", {

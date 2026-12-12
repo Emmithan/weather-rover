@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Crafting = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Crafting"))
+local Layout = require(script.Parent.Layout)
 
 local FieldKit = {}
 
@@ -46,6 +47,7 @@ end
 function FieldKit.start()
 	local player = Players.LocalPlayer
 	local gui = new("ScreenGui", { Name = "FieldKit", ResetOnSpawn = false }, player:WaitForChild("PlayerGui"))
+	gui = Layout.root(gui, 10)
 
 	local launchRemote: RemoteFunction? = nil
 	local craftRemote: RemoteFunction? = nil
@@ -70,6 +72,7 @@ function FieldKit.start()
 		BorderSizePixel = 0,
 		Visible = false,
 	}, gui)
+	Layout.dock(panel, 1, "side")
 	new("UICorner", { CornerRadius = UDim.new(0, 8) }, panel)
 	new("UIStroke", { Color = CYAN, Transparency = 0.5, Thickness = 1.5 }, panel)
 

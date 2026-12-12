@@ -4,6 +4,7 @@ local RunService = game:GetService("RunService")
 
 local StormInfo = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("StormInfo"))
 local MapData = require(script.Parent.MapData)
+local Layout = require(script.Parent.Layout)
 
 local Compass = {}
 
@@ -35,6 +36,7 @@ end
 function Compass.start()
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 	local gui = new("ScreenGui", { Name = "Compass", ResetOnSpawn = false }, playerGui)
+	gui = Layout.root(gui)
 
 	local holder = new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0),

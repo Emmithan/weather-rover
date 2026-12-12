@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Upgrades = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Upgrades"))
+local Layout = require(script.Parent.Layout)
 
 local Shop = {}
 
@@ -28,6 +29,7 @@ function Shop.start()
 	local buy = ReplicatedStorage:WaitForChild("BuyUpgrade")
 
 	local gui = new("ScreenGui", { Name = "Shop", ResetOnSpawn = false }, player:WaitForChild("PlayerGui"))
+	gui = Layout.root(gui, 10)
 
 	-- Always-visible button with the credit balance
 	local chip = new("TextButton", {
@@ -42,6 +44,7 @@ function Shop.start()
 		TextColor3 = CYAN,
 		Text = "0 CREDITS  |  UPGRADES [U]",
 	}, gui)
+	Layout.dock(chip, 3, "side")
 	new("UICorner", { CornerRadius = UDim.new(0, 8) }, chip)
 
 	-- The shop window

@@ -4,6 +4,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local EFScale = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("EFScale"))
 local SoundingTab = require(script.Parent.SoundingTab)
+local Layout = require(script.Parent.Layout)
 
 local Journal = {}
 
@@ -62,6 +63,7 @@ function Journal.start()
 	local stale = true
 
 	local gui = new("ScreenGui", { Name = "Journal", ResetOnSpawn = false }, player:WaitForChild("PlayerGui"))
+	gui = Layout.root(gui, 10)
 
 	-- Button under the credits chip
 	local chip = new("TextButton", {
@@ -76,6 +78,7 @@ function Journal.start()
 		TextColor3 = CYAN,
 		Text = "JOURNAL [J]",
 	}, gui)
+	Layout.dock(chip, 4, "side")
 	new("UICorner", { CornerRadius = UDim.new(0, 8) }, chip)
 
 	local window = new("Frame", {

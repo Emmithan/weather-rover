@@ -3,6 +3,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
+local Layout = require(script.Parent.Layout)
+
 local RecoveryPrompt = {}
 
 local SHOW_AFTER = 1.5 -- seconds tilted before the prompt appears
@@ -17,6 +19,7 @@ function RecoveryPrompt.start()
 	gui.Name = "RecoveryPrompt"
 	gui.ResetOnSpawn = false
 	gui.Parent = playerGui
+	gui = Layout.root(gui)
 
 	local button = Instance.new("TextButton")
 	button.AnchorPoint = Vector2.new(0.5, 1)

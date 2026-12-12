@@ -2,11 +2,13 @@ local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Sounding = require(Shared:WaitForChild("Sounding"))
 local MapData = require(script.Parent.MapData)
 local SoundingTab = require(script.Parent.SoundingTab)
+local Layout = require(script.Parent.Layout)
 
 local BalloonHUD = {}
 
@@ -68,6 +70,7 @@ end
 function BalloonHUD.start()
 	local player = Players.LocalPlayer
 	local gui = new("ScreenGui", { Name = "BalloonHUD", ResetOnSpawn = false }, player:WaitForChild("PlayerGui"))
+	gui = Layout.root(gui)
 
 	-- Progress panel: balloons you have in the air (left side, under the survey panel)
 	local panel = new("Frame", {
@@ -78,6 +81,7 @@ function BalloonHUD.start()
 		BorderSizePixel = 0,
 		Visible = false,
 	}, gui)
+	Layout.dock(panel, 6, "side")
 	new("UICorner", { CornerRadius = UDim.new(0, 8) }, panel)
 	new("UIStroke", { Color = CYAN, Transparency = 0.5, Thickness = 1.5 }, panel)
 	text(panel, {
@@ -150,11 +154,34 @@ function BalloonHUD.start()
 		TextStrokeTransparency = 1,
 		TextTransparency = 1,
 	})
+	Layout.dock(toast, 4, "top")
 	local toastId = 0
 
 	-- The sounding card
 	local card: CanvasGroup? = nil
 	local cardId = 0
+
+	-- Closes the sounding card (the close button and the X key both do this)
+	local function closeCard()
+		local current = card
+		if not current then
+			return
+		end
+		card = nil
+		cardId += 1 -- cancels the card's own timer
+
+		local fade = TweenService:Create(current, TweenInfo.new(0.2), { GroupTransparency = 1 })
+		fade.Completed:Once(function()
+			current:Destroy()
+		end)
+		fade:Play()
+	end
+
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if not processed and input.KeyCode == Enum.KeyCode.X then
+			closeCard()
+		end
+	end)
 
 	local function showCard(r)
 		local sum, prof = r.balloon, r.profile
@@ -165,21 +192,35 @@ function BalloonHUD.start()
 		local mine = cardId
 
 		local c = new("CanvasGroup", {
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 0.1, 0),
 			Size = UDim2.fromOffset(620, 376),
 			BackgroundColor3 = DARK,
 			BackgroundTransparency = 0.06,
 			BorderSizePixel = 0,
 			GroupTransparency = 1,
-		}, gui)
+		}, Layout.modal())
 		new("UICorner", { CornerRadius = UDim.new(0, 10) }, c)
 		new("Frame", { Size = UDim2.new(0, 7, 1, 0), BackgroundColor3 = if sum.complete then CYAN else AMBER, BorderSizePixel = 0 }, c)
 		card = c
 
+		-- Close button, top right
+		local close = new("TextButton", {
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -12, 0, 10),
+			Size = UDim2.fromOffset(30, 30),
+			BackgroundColor3 = Color3.fromRGB(45, 55, 70),
+			BorderSizePixel = 0,
+			Font = Enum.Font.GothamBold,
+			TextSize = 18,
+			TextColor3 = Color3.new(1, 1, 1),
+			Text = "X",
+			ZIndex = 5,
+		}, c)
+		new("UICorner", { CornerRadius = UDim.new(0, 6) }, close)
+		close.Activated:Connect(closeCard)
+
 		text(c, {
 			Position = UDim2.fromOffset(22, 10),
-			Size = UDim2.new(1, -34, 0, 28),
+			Size = UDim2.new(1, -76, 0, 28),
 			Font = Enum.Font.GothamBold,
 			TextSize = 21,
 			TextColor3 = if sum.complete then Color3.new(1, 1, 1) else AMBER,

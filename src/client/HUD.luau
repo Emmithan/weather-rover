@@ -2,6 +2,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
+local Layout = require(script.Parent.Layout)
+
 local HUD = {}
 
 local CONDITION_TEXT = {
@@ -41,6 +43,7 @@ function HUD.start()
 	gui.Name = "RoverHUD"
 	gui.ResetOnSpawn = false
 	gui.Parent = playerGui
+	gui = Layout.root(gui)
 
 	-- Info panel, bottom left
 	local panel = Instance.new("Frame")
@@ -51,6 +54,7 @@ function HUD.start()
 	panel.BackgroundTransparency = 0.2
 	panel.BorderSizePixel = 0
 	panel.Parent = gui
+	Layout.dock(panel, 7, "side")
 
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 8)
@@ -72,6 +76,7 @@ function HUD.start()
 	toast.TextTransparency = 1
 	toast.TextStrokeTransparency = 1
 	toast.Parent = gui
+	Layout.dock(toast, 3, "top")
 
 	local toastId = 0
 

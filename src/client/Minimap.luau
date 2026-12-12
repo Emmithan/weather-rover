@@ -9,6 +9,7 @@ local WorldGen = require(Shared:WaitForChild("WorldGen"))
 local Detection = require(Shared:WaitForChild("Detection"))
 local Upgrades = require(Shared:WaitForChild("Upgrades"))
 local MapData = require(script.Parent.MapData)
+local Layout = require(script.Parent.Layout)
 
 local Minimap = {}
 
@@ -111,6 +112,7 @@ function Minimap.start()
 	local halfGrid = GRID / 2
 
 	local gui = new("ScreenGui", { Name = "Minimap", ResetOnSpawn = false }, playerGui)
+	gui = Layout.root(gui)
 
 	-- Sits above the barometer panel, bottom right
 	local frame = new("Frame", {

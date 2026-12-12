@@ -5,6 +5,7 @@ local SoundService = game:GetService("SoundService")
 
 local WarningInfo = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("WarningInfo"))
 local MapData = require(script.Parent.MapData)
+local Layout = require(script.Parent.Layout)
 
 local WarningHUD = {}
 
@@ -38,6 +39,7 @@ end
 
 function WarningHUD.start()
 	local gui = new("ScreenGui", { Name = "WarningHUD", ResetOnSpawn = false }, Players.LocalPlayer:WaitForChild("PlayerGui"))
+	gui = Layout.root(gui)
 
 	local sound = nil
 	if ALERT_SOUND_ID ~= "" then
@@ -52,6 +54,7 @@ function WarningHUD.start()
 		BorderSizePixel = 0,
 		Visible = false,
 	}, gui)
+	Layout.dock(banner, 1, "top")
 	new("UICorner", { CornerRadius = UDim.new(0, 8) }, banner)
 
 	local title = new("TextLabel", {

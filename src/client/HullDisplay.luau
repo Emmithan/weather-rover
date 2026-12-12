@@ -3,6 +3,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
+local Layout = require(script.Parent.Layout)
+
 local HullDisplay = {}
 
 local GOOD = Color3.fromRGB(120, 220, 150)
@@ -31,6 +33,7 @@ function HullDisplay.start()
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = true
 	gui.Parent = playerGui
+	gui = Layout.root(gui)
 
 	-- Red flash when the rover takes a hit
 	local flash = Instance.new("Frame")
@@ -50,6 +53,7 @@ function HullDisplay.start()
 	panel.BorderSizePixel = 0
 	panel.Visible = false
 	panel.Parent = gui
+	Layout.dock(panel, 0, "side")
 
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 8)

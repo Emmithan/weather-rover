@@ -3,6 +3,7 @@ local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local StormInfo = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("StormInfo"))
+local Layout = require(script.Parent.Layout)
 
 local StormWarning = {}
 
@@ -46,6 +47,7 @@ function StormWarning.start()
 	gui.Name = "StormWarning"
 	gui.ResetOnSpawn = false
 	gui.Parent = playerGui
+	gui = Layout.root(gui)
 
 	local panel = Instance.new("Frame")
 	panel.AnchorPoint = Vector2.new(1, 1)

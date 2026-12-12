@@ -623,7 +623,7 @@ local function buildReplay(content: Frame, item, refresh: () -> ())
 		if playButton then
 			playButton.Text = "REPLAY"
 		end
-		setCursor((1 - math.clamp(y / CH, 0, 1)) * top)
+		setCursor((1 - math.clamp(y / chart.AbsoluteSize.Y, 0, 1)) * top)
 	end
 	for _, frame in { chart, windChart } do
 		frame.InputBegan:Connect(function(input)

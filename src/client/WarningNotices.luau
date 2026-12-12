@@ -4,6 +4,7 @@ local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
 local WarningInfo = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("WarningInfo"))
+local Layout = require(script.Parent.Layout)
 
 local WarningNotices = {}
 
@@ -33,6 +34,7 @@ end
 
 function WarningNotices.start()
 	local gui = new("ScreenGui", { Name = "WarningNotices", ResetOnSpawn = false }, Players.LocalPlayer:WaitForChild("PlayerGui"))
+	gui = Layout.root(gui)
 
 	local stack = new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0),
@@ -41,6 +43,7 @@ function WarningNotices.start()
 		BackgroundTransparency = 1,
 		AutomaticSize = Enum.AutomaticSize.Y,
 	}, gui)
+	Layout.dock(stack, 2, "top")
 	new("UIListLayout", {
 		Padding = UDim.new(0, 6),
 		SortOrder = Enum.SortOrder.LayoutOrder,
