@@ -5,6 +5,7 @@ local Climate = require(script.Parent.Climate)
 local GlobalWind = require(script.Parent.GlobalWind)
 local StormInfo = require(script.Parent.StormInfo)
 local Weather = require(script.Parent.Weather)
+local Fronts = require(script.Parent.Fronts)
 
 local Sounding = {}
 
@@ -15,6 +16,18 @@ Sounding.M_PER_STUD = Atmosphere.M_PER_STUD
 
 local M = Atmosphere.M_PER_STUD
 local TYPES = StormInfo.TYPES
+
+-- Normally a sounding reads the air as it is right now. A forecast shifts the clock ahead, and can leave the storms out.
+local mode = { shift = 0, storms = true }
+
+local function clockSeconds(): number
+	return Climate.time() + mode.shift
+end
+
+local function windTime(): number
+	return GlobalWind.now() + mode.shift
+end
+
 local COMPASS = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" }
 
 local SEED = 3.7
@@ -41,7 +54,7 @@ end
 -- The character of the air over a spot right now: how unstable and how moist it is, whether there's a cap, and so on.
 -- It differs across the map and changes slowly through the day.
 local function buildEnv(x: number, z: number, groundY: number, clock: number, rain: number)
-	local time = Climate.time()
+	local time = clockSeconds()
 	local sun = math.clamp(math.sin((clock - 6) / 12 * math.pi), 0, 1)
 	local _, biome = Climate.ground(x, z)
 	local info = Climate.INFO[biome]
@@ -51,11 +64,14 @@ local function buildEnv(x: number, z: number, groundY: number, clock: number, ra
 	local wetNoise = math.noise(x / 900 + 4.1, z / 900 + 9.3, time * 0.0009 + SEED + 11.7)
 	local capNoise = math.noise(x / 1100 + 7.7, z / 1100 + 2.2, time * 0.0005 + SEED + 5.5)
 
-	local instab = math.clamp(0.4 + 0.3 * sun + 0.9 * air, 0, 1)
-	local moist = math.clamp(0.25 + 0.55 * humid + 0.9 * wetNoise + 0.3 * rain, 0, 1)
+	-- Fronts and drylines change the air near them
+	local fr = Fronts.effects(x, z, windTime())
+
+	local instab = math.clamp(0.4 + 0.3 * sun + 0.9 * air + fr.instab, 0, 1)
+	local moist = math.clamp(0.25 + 0.55 * humid + 0.9 * wetNoise + 0.3 * rain + fr.moist, 0, 1)
 
 	return {
-		t0 = Climate.temperatureAt(x, z, groundY, clock),
+		t0 = Climate.temperatureAt(x, z, groundY, clock) + fr.temp,
 		sun = sun,
 		time = time,
 		instab = instab,
@@ -66,8 +82,10 @@ local function buildEnv(x: number, z: number, groundY: number, clock: number, ra
 		ddMid = lerp(27, 9, moist), -- ...and in the dry air of the middle levels
 		dMin = lerp(4.5, 1.2, moist), -- ...and at the top of the moist boundary layer
 		zbl = 600 + 1000 * sun, -- the depth of the mixed boundary layer, in meters
-		cap = math.max(0, 2.4 + 4 * capNoise + 1.5 * (1 - sun) - sun), -- strength of the warm lid, in degrees C
+		cap = math.max(0, 2.4 + 4 * capNoise + 1.5 * (1 - sun) - sun) * (1 - fr.capCut), -- strength of the warm lid, in degrees C
 		zc = 1500 + 1100 * (0.5 + capNoise), -- how high the lid sits, in meters
+		turn = fr.turn,
+		boost = fr.boost,
 	}
 end
 
@@ -124,8 +142,9 @@ end
 function Sounding.sample(position: Vector3, groundY: number, clock: number)
 	local hs = math.max(position.Y - groundY, 0)
 	local hm = hs * M
-	local rain = StormInfo.intensityAt(position)
-	local severe = StormInfo.severeAt(position)
+	local storms = mode.storms
+	local rain = if storms then StormInfo.intensityAt(position) else 0
+	local severe = if storms then StormInfo.severeAt(position) else 0
 	local env = buildEnv(position.X, position.Z, groundY, clock, rain)
 
 	-- Temperature and humidity (storms chill the air under them, and a cloud is saturated)
@@ -133,12 +152,14 @@ function Sounding.sample(position: Vector3, groundY: number, clock: number)
 	local depression = envD(env, hm)
 
 	local cloud = false
-	for _, s in StormInfo.list() do
-		if s.intensity > 0.25 then
-			local layer = if TYPES[s.kind].severe then SEVERE_CLOUD else SHOWER_CLOUD
-			if position.Y >= layer[1] and position.Y <= layer[2] and StormInfo.intensityAt(position, s) > 0.2 then
-				cloud = true
-				break
+	if storms then
+		for _, s in StormInfo.list() do
+			if s.intensity > 0.25 then
+				local layer = if TYPES[s.kind].severe then SEVERE_CLOUD else SHOWER_CLOUD
+				if position.Y >= layer[1] and position.Y <= layer[2] and StormInfo.intensityAt(position, s) > 0.2 then
+					cloud = true
+					break
+				end
 			end
 		end
 	end
@@ -148,13 +169,24 @@ function Sounding.sample(position: Vector3, groundY: number, clock: number)
 	local td = t - depression
 
 	-- Pressure: lower under and near storms, and thinner with height
-	local near = StormInfo.intensityAt(position, StormInfo.widen(StormInfo.get(), 3))
-	local p0 = Weather.pressure(ReplicatedStorage:GetAttribute("StormBrewing") or 0, near)
+	local p0
+	if storms then
+		local near = StormInfo.intensityAt(position, StormInfo.widen(StormInfo.get(), 3))
+		p0 = Weather.pressure(ReplicatedStorage:GetAttribute("StormBrewing") or 0, near)
+	else
+		p0 = Weather.pressure(0, 0)
+	end
 	local p = pressureAt(env, p0, hm)
 
-	-- Wind: the steering flow's profile, plus whatever the storms add
-	local east, north = GlobalWind.profile(hm, nil, clock)
-	local storm = StormInfo.windAt(position)
+	-- Wind: the steering flow's profile, turned and strengthened near the ground by fronts, plus whatever storms add
+	local east, north = GlobalWind.profile(hm, windTime(), clock)
+	local low = 1 - smooth(hm / 4500)
+	local turn = math.rad(env.turn * low)
+	local boost = 1 + (env.boost - 1) * low
+	east, north =
+		(east * math.cos(turn) + north * math.sin(turn)) * boost, (-east * math.sin(turn) + north * math.cos(turn)) * boost
+
+	local storm = if storms then StormInfo.windAt(position) else Vector3.zero
 	local vx = east * MPS_TO_MPH + storm.X
 	local vz = -north * MPS_TO_MPH + storm.Z
 	local toward = math.deg(math.atan2(vx, -vz))
@@ -169,7 +201,7 @@ function Sounding.sample(position: Vector3, groundY: number, clock: number)
 		d = (toward + 180) % 360,
 		cloud = cloud,
 		storm = severe,
-		hail = StormInfo.zones(position).hail,
+		hail = if storms then StormInfo.zones(position).hail else 0,
 		vx = vx,
 		vz = vz,
 	}
@@ -184,6 +216,20 @@ function Sounding.profileAt(position: Vector3, groundY: number, clock: number)
 		h = (math.floor(h / Sounding.STEP) + 1) * Sounding.STEP
 	end
 	return Sounding.pack(samples)
+end
+
+-- A sounding for a time ahead: clock is the game clock then, and shift is how many seconds ahead the slow weather
+-- fields are read. Storms are left out unless storms is true (they can't be predicted that far, so only the
+-- background air is forecast).
+function Sounding.forecastAt(position: Vector3, groundY: number, clock: number, shift: number, storms: boolean)
+	local oldShift, oldStorms = mode.shift, mode.storms
+	mode.shift, mode.storms = shift, storms
+	local ok, result = pcall(Sounding.profileAt, position, groundY, clock)
+	mode.shift, mode.storms = oldShift, oldStorms
+	if not ok then
+		error(result)
+	end
+	return result
 end
 
 -- Boils a list of observations down to what the balloon found

@@ -233,6 +233,18 @@ local function drawSkewT(content: Frame, st)
 		})
 	end
 
+	-- Moist adiabats: the path a saturated parcel follows as it rises (dim blue)
+	for t0 = -8, 32, 8 do
+		local pts = { pt(t0, 1000) }
+		local t, p = t0, 1000
+		while p - 50 >= PTOP do
+			t += Atmosphere.moistStep(t, p, p - 50)
+			p -= 50
+			table.insert(pts, pt(t, p))
+		end
+		polyline(plot, pts, Color3.fromRGB(30, 54, 96), 1, 1)
+	end
+
 	-- Height markers down the left side
 	for _, km in { 1, 3, 6, 9, 12 } do
 		if km * 1000 <= a.hm[n] then
@@ -290,6 +302,30 @@ local function drawSkewT(content: Frame, st)
 	end
 	addTrace(prof.t, RED)
 	addTrace(a.td, GREEN)
+
+	-- Wet-bulb temperature in the lowest 6 km (light blue)
+	do
+		local wbPts = {}
+		for i = 1, n do
+			if a.hm[i] <= 6000 then
+				table.insert(wbPts, pt(a.wb[i], prof.p[i]))
+			end
+		end
+		if #wbPts >= 2 then
+			for i, frame in polyline(plot, wbPts, Color3.fromRGB(90, 200, 255), 2, 4) do
+				table.insert(reveal, { frame = frame, h = prof.h[i + 1] })
+			end
+		end
+	end
+
+	text(content, {
+		Position = UDim2.fromOffset(OX, OY + PH + 30),
+		Size = UDim2.fromOffset(PW, 14),
+		RichText = true,
+		TextSize = 11,
+		TextColor3 = MUTED,
+		Text = '<font color="#EB3C32">temperature</font>   <font color="#46D75A">dewpoint</font>   <font color="#5AC8FF">wet-bulb</font>   <font color="#F5DC46">parcel</font>   <font color="#3A6AC0">moist adiabats</font>',
+	})
 
 	-- LCL, LFC and EL
 	for _, m in { { "LCL", pcl.lclH, YELLOW }, { "LFC", pcl.lfcH, ORANGE }, { "EL", pcl.elH, RED } } do
@@ -471,17 +507,34 @@ end
 
 local function drawHodograph(content: Frame, st)
 	local a = st.a
-	local SIZE = 440
+	if not a.rm then
+		text(content, {
+			Size = UDim2.fromScale(1, 1),
+			Text = "The hodograph needs a sounding that reached 6 km.",
+			TextColor3 = MUTED,
+			TextSize = 16,
+			TextXAlignment = Enum.TextXAlignment.Center,
+		})
+		return
+	end
+
+	local SIZE = 400
 	local CX, CY = SIZE / 2, SIZE / 2
+
+	-- In the storm-relative view the origin is the storm's own motion, so what you see is the wind the storm feels
+	local ox, oy = 0, 0
+	if st.sr then
+		ox, oy = a.rm[1], a.rm[2]
+	end
 
 	local maxKt = 0
 	for i = 1, a.n do
-		maxKt = math.max(maxKt, math.sqrt(a.u[i] ^ 2 + a.v[i] ^ 2) * KT)
+		maxKt = math.max(maxKt, math.sqrt((a.u[i] - ox) ^ 2 + (a.v[i] - oy) ^ 2) * KT)
 	end
 	for _, vec in { a.rm, a.lm } do
-		maxKt = math.max(maxKt, math.sqrt(vec[1] ^ 2 + vec[2] ^ 2) * KT)
+		maxKt = math.max(maxKt, math.sqrt((vec[1] - ox) ^ 2 + (vec[2] - oy) ^ 2) * KT)
 	end
-	local ringMax = math.max(60, math.ceil(maxKt * 1.05 / 20) * 20)
+	local ringMax = math.max(40, math.ceil(maxKt * 1.05 / 20) * 20)
 	local scale = (SIZE / 2 - 8) / ringMax
 
 	local plot = new("Frame", { Size = UDim2.fromOffset(SIZE, SIZE), BackgroundColor3 = Color3.fromRGB(4, 6, 10), BorderSizePixel = 0, ClipsDescendants = true }, content)
@@ -497,18 +550,21 @@ local function drawHodograph(content: Frame, st)
 	text(plot, { Position = UDim2.fromOffset(CX + 4, 2), Size = UDim2.fromOffset(20, 12), Text = "N", TextColor3 = MUTED, Font = Enum.Font.GothamBold, TextSize = 10 })
 
 	local function pos(u: number, v: number): (number, number)
-		return CX + u * KT * scale, CY - v * KT * scale
+		return CX + (u - ox) * KT * scale, CY - (v - oy) * KT * scale
 	end
 
 	-- The wind through the depth of the atmosphere, colored by height
 	local zTop = a.hm[a.n]
+	local function bandColor(z: number): Color3
+		return if z <= 3000 then RED elseif z <= 6000 then YELLOW elseif z <= 9000 then GREEN else CYAN
+	end
+
 	local px, py
 	local z = 0
 	while z <= zTop do
 		local x, y = pos(interp(a.hm, a.u, z), interp(a.hm, a.v, z))
 		if px then
-			local color = if z <= 3000 then RED elseif z <= 6000 then YELLOW elseif z <= 9000 then GREEN else CYAN
-			line(plot, px, py, x, y, color, 3, 3)
+			line(plot, px, py, x, y, bandColor(z), 3, 3)
 		end
 		px, py = x, y
 		z += 100
@@ -535,32 +591,103 @@ local function drawHodograph(content: Frame, st)
 	mark(a.lm, "LM", BLUE)
 	mark(a.mean, "MW", WHITE)
 
-	-- The numbers beside it
-	local x = 460
-	local y = section(content, x, 0, 380, "STORM MOTION", {
-		{ "BUNKERS RIGHT-MOVER", dirSpeed(a.rm), RED },
-		{ "BUNKERS LEFT-MOVER", dirSpeed(a.lm), BLUE },
-		{ "MEAN WIND 0-6 KM", dirSpeed(a.mean) },
+	-- Switch between the ground's view and the storm's
+	local toggle = new("TextButton", {
+		Position = UDim2.fromOffset(0, SIZE + 10),
+		Size = UDim2.fromOffset(250, 26),
+		BackgroundColor3 = TAB_ON,
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamBold,
+		TextSize = 12,
+		TextColor3 = WHITE,
+		Text = if st.sr then "VIEW: STORM-RELATIVE  (click for ground)" else "VIEW: GROUND-RELATIVE  (click for storm)",
+	}, content)
+	new("UICorner", { CornerRadius = UDim.new(0, 5) }, toggle)
+	toggle.Activated:Connect(function()
+		st.sr = not st.sr
+		st.render()
+	end)
+	text(content, {
+		Position = UDim2.fromOffset(260, SIZE + 6),
+		Size = UDim2.fromOffset(150, 34),
+		Text = "Dots are kilometers. Red 0-3, yellow 3-6, green 6-9, cyan above.",
+		TextColor3 = MUTED,
+		TextSize = 10,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
 	})
-	y = section(content, x, y + 8, 380, "BULK SHEAR", {
+
+	-- The numbers beside it
+	local function srMean(z0: number, z1: number): number?
+		if zTop < z1 then
+			return nil
+		end
+		local su, sv, c = 0, 0, 0
+		local zz = z0
+		while zz <= z1 + 0.01 do
+			su += interp(a.hm, a.u, zz)
+			sv += interp(a.hm, a.v, zz)
+			c += 1
+			zz += 100
+		end
+		return math.sqrt((su / c - a.rm[1]) ^ 2 + (sv / c - a.rm[2]) ^ 2) * KT
+	end
+
+	local x = 420
+	local y = section(content, x, 0, 210, "STORM MOTION", {
+		{ "RIGHT-MOVER", dirSpeed(a.rm), RED },
+		{ "LEFT-MOVER", dirSpeed(a.lm), BLUE },
+		{ "MEAN 0-6 km", dirSpeed(a.mean) },
+	})
+	y = section(content, x, y + 8, 210, "BULK SHEAR", {
 		{ "0-1 km", fmt(a.shear1 and a.shear1 * KT, "%d kt") },
 		{ "0-3 km", fmt(a.shear3 and a.shear3 * KT, "%d kt") },
 		{ "0-6 km", fmt(a.shear6 and a.shear6 * KT, "%d kt") },
 		{ "0-8 km", fmt(a.shear8 and a.shear8 * KT, "%d kt") },
 	})
-	y = section(content, x, y + 8, 380, "STORM-RELATIVE HELICITY (RIGHT-MOVER)", {
-		{ "0-1 km", fmt(a.srh1, "%d m2/s2") },
-		{ "0-3 km", fmt(a.srh3, "%d m2/s2") },
+	y = section(content, x, y + 8, 210, "HELICITY (RIGHT-MOVER)", {
+		{ "SRH 0-1 km", fmt(a.srh1, "%d m2/s2") },
+		{ "SRH 0-3 km", fmt(a.srh3, "%d m2/s2") },
 	})
-	text(content, {
-		Position = UDim2.fromOffset(x, y + 10),
-		Size = UDim2.fromOffset(380, 70),
-		Text = "Each dot is a kilometer above the ground. The hodograph curls clockwise when the wind veers with height, which is what lets a supercell's updraft rotate. Red 0-3 km, yellow 3-6 km, green 6-9 km, cyan above that.",
-		TextColor3 = MUTED,
-		TextSize = 11,
-		TextWrapped = true,
-		TextYAlignment = Enum.TextYAlignment.Top,
+	section(content, x, y + 8, 210, "STORM-RELATIVE WIND", {
+		{ "0-500 m", fmt(srMean(0, 500), "%d kt") },
+		{ "4-6 km", fmt(srMean(4000, 6000), "%d kt") },
+		{ "9-11 km", fmt(srMean(9000, 11000), "%d kt") },
 	})
+
+	-- The storm-relative wind at each height, from the ground up
+	local bw, bh = 200, SIZE
+	local back = new("Frame", { Position = UDim2.fromOffset(640, 0), Size = UDim2.fromOffset(bw, bh), BackgroundColor3 = PANEL, BorderSizePixel = 0 }, content)
+	text(back, { Position = UDim2.fromOffset(8, 6), Size = UDim2.fromOffset(bw - 16, 12), Text = "STORM-RELATIVE WIND (kt)", TextColor3 = CYAN, Font = Enum.Font.GothamBold, TextSize = 10 })
+
+	local values, maxSR = {}, 40
+	for i = 0, 24 do
+		if i * 500 <= zTop then
+			local zz = i * 500
+			local kt = math.sqrt((interp(a.hm, a.u, zz) - a.rm[1]) ^ 2 + (interp(a.hm, a.v, zz) - a.rm[2]) ^ 2) * KT
+			values[i] = kt
+			maxSR = math.max(maxSR, kt)
+		end
+	end
+	maxSR = math.ceil(maxSR / 10) * 10
+
+	local rowH = (bh - 44) / 25
+	for i = 0, 24 do
+		local kt = values[i]
+		if kt then
+			local yy = bh - 22 - (i + 1) * rowH
+			new("Frame", {
+				Position = UDim2.fromOffset(28, yy),
+				Size = UDim2.fromOffset(math.max(kt / maxSR * (bw - 40), 2), math.max(rowH - 1, 2)),
+				BackgroundColor3 = bandColor(i * 500),
+				BorderSizePixel = 0,
+			}, back)
+			if i % 4 == 0 then
+				text(back, { Position = UDim2.fromOffset(2, yy - 1), Size = UDim2.fromOffset(24, 12), Text = (i / 2) .. "", TextColor3 = MUTED, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Right })
+			end
+		end
+	end
+	text(back, { Position = UDim2.fromOffset(8, bh - 18), Size = UDim2.fromOffset(bw - 16, 12), Text = string.format("0 - %d kt, height in km", maxSR), TextColor3 = MUTED, TextSize = 10 })
 end
 
 -- ============================== PARAMETERS ==============================
@@ -798,12 +925,13 @@ end
 function SoundingViewer.open(item)
 	ensure()
 	state = { item = item, a = Analysis.run(item.prof), tab = 1, parcel = "ml", conns = {}, render = render }
-	titleLabel.Text = string.format(
-		"SOUNDING  -  %s  -  %s%s",
-		if item.field then "FIELD BALLOON" else "SITE " .. (item.site or 0),
-		dateText(item.t or 0),
-		if item.sum and item.sum.complete == false then "  (lost)" else ""
-	)
+	titleLabel.Text = item.label
+		or string.format(
+			"SOUNDING  -  %s  -  %s%s",
+			if item.field then "FIELD BALLOON" else "SITE " .. (item.site or 0),
+			dateText(item.t or 0),
+			if item.sum and item.sum.complete == false then "  (lost)" else ""
+		)
 	window.Visible = true
 	render()
 end

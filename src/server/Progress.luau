@@ -380,6 +380,19 @@ function Progress.record(player: Player, reading)
 	profile.dirty = true
 end
 
+-- Takes credits from a player. Returns false (and takes nothing) if they don't have enough.
+function Progress.spend(player: Player, amount: number): boolean
+	local profile = profiles[player]
+	if not profile or profile.credits < amount then
+		return false
+	end
+
+	profile.credits -= amount
+	profile.dirty = true
+	publish(player, profile)
+	return true
+end
+
 -- Adds credits straight to a player (tornado data is paid this way)
 function Progress.grant(player: Player, points: number)
 	local profile = profiles[player]

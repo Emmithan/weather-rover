@@ -9,6 +9,8 @@ local World = require(script.Parent.World)
 local Climate = require(ReplicatedStorage.Shared.Climate)
 local Puddles = require(script.Parent.Puddles)
 local GlobalWind = require(ReplicatedStorage.Shared.GlobalWind)
+local Fronts = require(ReplicatedStorage.Shared.Fronts)
+local StormEnvironment = require(script.Parent.StormEnvironment)
 
 local Storm = {}
 
@@ -63,6 +65,17 @@ local DEV_SPREAD = 8 -- each storm drifts off the steering direction by a few de
 local EXIT_LIMIT = 1900 -- a storm this far from the middle of the map has left it, and fades away
 -- Degrees to the right of the steering wind that each kind of storm tracks (supercells peel off to the right)
 local DEVIATION = { supercell = 15, squall = 0, multicell = -5, pulse = 0, shower = 0, thundershower = 0 }
+-- Storm environment and boundaries
+local SITE_TRIES = 5 -- places a new storm could form that are looked over, favoring the best air
+local ENV_CHECK = 12 -- seconds between checks of the air ahead of a storm
+local STARVE_CAPE = 150 -- air with less instability than this (J/kg) can't feed a severe storm
+local STARVE_CHECKS = 3 -- ...and a storm that finds it this many checks in a row dies out
+local INIT_EVERY = 20 -- seconds between looks along the fronts and drylines for a place to start a storm
+local INIT_COOLDOWN = 120 -- ...and the wait before the same boundary starts another
+local INIT_CAPE = 700 -- the air has to hold at least this much instability (J/kg)
+local INIT_CIN = 100 -- ...and not be capped harder than this
+local FRONT_OFFSET = 120 -- storms start this far ahead of the boundary
+local RIDE_AHEAD = 140 -- squall lines ride this far ahead of the cold front
 local NEAR_DISTANCE = 450 -- storms spawned "near" a player form this far beyond their own radius
 
 -- Effects on the rover
@@ -184,6 +197,7 @@ function Storm.start()
 	local nextShowerAt = FIRST_SHOWER_DELAY
 	local brewing = 0 -- pressure now only falls as a storm gets close (see Barometer), so nothing is "brewing" map-wide
 	local publishTimer = 0
+	local initTimer = INIT_EVERY * 0.6
 
 	-- Channel that tells every player where lightning hit
 	local strikeEvent = Instance.new("RemoteEvent")
@@ -234,40 +248,44 @@ function Storm.start()
 		return best -- nothing was clear of everything, so take the least crowded spot
 	end
 
-	-- Chooses a kind of storm from a group, weighted by how common each is
-	local function pickKind(group: string): string
+		-- Chooses a kind of storm from a group, weighted by how common each is (and by how the air favors it)
+	local function pickKind(group: string, env: any?): string
 		if FORCE_TYPE and TYPES[FORCE_TYPE] and TYPES[FORCE_TYPE].group == group then
 			return FORCE_TYPE
 		end
 
-		local total = 0
-		for _, info in TYPES do
+		local weights, total = {}, 0
+		for name, info in TYPES do
 			if info.group == group then
-				total += info.weight
+				local w = info.weight * (if env then StormEnvironment.kindFactor(name, env) else 1)
+				weights[name] = w
+				total += w
 			end
 		end
 
 		local roll = rng:NextNumber() * total
 		local last = "supercell"
-		for name, info in TYPES do
-			if info.group == group then
-				last = name
-				roll -= info.weight
-				if roll <= 0 then
-					return name
-				end
+		for name, w in weights do
+			last = name
+			roll -= w
+			if roll <= 0 then
+				return name
 			end
 		end
 		return last
 	end
 
-	-- A tornado's EF rating: stronger ones come from supercells
-	local function pickEF(kind: string): number
+	-- A tornado's EF rating: stronger ones come from supercells, and from air with a lot of spin
+	local function pickEF(kind: string, env: any?): number
 		local forced = ReplicatedStorage:GetAttribute("ForceEF") or FORCE_EF
 		if type(forced) == "number" then
 			return math.clamp(math.floor(forced), 0, 5)
 		end
-		return EFScale.pick(EFScale.WEIGHTS[kind] or EFScale.WEIGHTS.default, rng)
+		local base = EFScale.WEIGHTS[kind] or EFScale.WEIGHTS.default
+		if env then
+			base = StormEnvironment.efWeights(base, env)
+		end
+		return EFScale.pick(base, rng)
 	end
 
 	-- How the warning for a real tornado will behave
@@ -360,7 +378,7 @@ function Storm.start()
 			center = target + Vector3.new(math.cos(angle), 0, math.sin(angle)) * (radius * 0.8 + NEAR_DISTANCE)
 			aim = target
 		else
-			center = pickSpawn(radius, stretch, if opts.mature then { Vector3.zero } else playerPositions())
+			center = opts.center or pickSpawn(radius, stretch, if opts.mature then { Vector3.zero } else playerPositions())
 			aim = Vector3.new(rng:NextNumber(-600, 600), 0, rng:NextNumber(-600, 600))
 		end
 		-- Storms move with the steering wind, a little to one side depending on the kind of storm.
@@ -374,6 +392,17 @@ function Storm.start()
 			end
 		end
 
+				-- A squall line that starts on a cold front travels the same way the front does
+		if opts.front and opts.front.kind == "cold" then
+			toward = opts.front.normal
+		end
+
+		-- The air it forms in sets how big it is, how long it lives, and how likely a tornado is
+		local env = opts.env or StormEnvironment.at(center.X, center.Z)
+		if info.severe then
+			radius = roundTo(radius * StormEnvironment.sizeFactor(env), 10)
+		end
+
 		local storm = {
 			id = nextId,
 			kind = kind,
@@ -381,7 +410,7 @@ function Storm.start()
 			phase = "forming",
 			phaseTime = 0,
 			phaseLength = info.timing[1] * rng:NextNumber(0.85, 1.2),
-			activeLength = info.timing[2] * rng:NextNumber(0.7, 1.3),
+			activeLength = info.timing[2] * rng:NextNumber(0.7, 1.3) * (if info.severe then StormEnvironment.lifeFactor(env) else 1),
 			fadeLength = info.timing[3] * rng:NextNumber(0.85, 1.2),
 			center = center,
 			direction = toward.Unit,
@@ -400,6 +429,10 @@ function Storm.start()
 			ef = nil, -- the tornado's EF rating (storms that never make one leave this empty)
 			peakMph = nil, -- its strongest winds
 			touched = false,
+			env = env,
+			envTimer = rng:NextNumber(4, 12),
+			starve = 0,
+			front = if opts.front then { kind = opts.front.kind, k = opts.front.k } else nil,
 			dev = dev,
 			free = opts.near == true, -- ignores the steering wind
 		}
@@ -417,7 +450,7 @@ function Storm.start()
 
 		local notes = {}
 		if info.severe then
-			local tornadic = rng:NextNumber() < math.min(info.tornado * TORNADO_CHANCE_SCALE, 1)
+			local tornadic = rng:NextNumber() < math.min(info.tornado * TORNADO_CHANCE_SCALE * StormEnvironment.tornadoFactor(env), 1)
 			if FORCE_SCENARIO == "falseAlarm" then
 				tornadic = false
 			elseif TORNADO_CLASSES[FORCE_SCENARIO or ""] then
@@ -433,7 +466,7 @@ function Storm.start()
 					drop = if FAST_TORNADO then rng:NextNumber(earliest, earliest + 16) else rng:NextNumber(earliest, latest),
 					mature = mature,
 				}
-				storm.ef = pickEF(kind)
+				storm.ef = pickEF(kind, env)
 				storm.peakMph = EFScale.randomPeak(storm.ef, rng)
 			end
 			storm.scenario = rollScenario(kind, tornadic, activeStart, storm.activeLength)
@@ -473,7 +506,107 @@ function Storm.start()
 			showerCount,
 			if #notes > 0 then " | " .. table.concat(notes, "; ") else ""
 		))
+
+		if info.severe then
+			print("[Storm]   air ahead: " .. StormEnvironment.describe(env))
+		end
+
 	end
+
+		-- Looks over a few places a storm could form, and favors the one where the air supports it best
+	local function chooseSite(group: string, mature: boolean?): (Vector3, any)
+		local away = if mature then { Vector3.zero } else playerPositions()
+		local best, bestEnv, bestScore = Vector3.zero, nil, -math.huge
+		for _ = 1, SITE_TRIES do
+			local spot = pickSpawn(300, 1.5, away)
+			local env = StormEnvironment.at(spot.X, spot.Z)
+			local score = StormEnvironment.favor(env, group) * rng:NextNumber(0.6, 1.4)
+			if score > bestScore then
+				best, bestEnv, bestScore = spot, env, score
+			end
+		end
+		return best, bestEnv
+	end
+
+	-- A storm that forms on its own: where the air favors it, and of the kind the air supports
+	local function spawnNatural(group: string, opts: any?)
+		opts = opts or {}
+		local spot, env = chooseSite(group, opts.mature)
+		spawnStorm(pickKind(group, env), { mature = opts.mature, center = spot, env = env })
+	end
+
+	-- How much room a spot has from players and other storms (negative means it's too close)
+	local function clearance(candidate: Vector3, reach: number): number
+		local score = math.huge
+		for _, point in playerPositions() do
+			score = math.min(score, flat(candidate, point) - SPAWN_CLEARANCE - reach)
+		end
+		for _, other in storms do
+			score = math.min(score, flat(candidate, other.center) - STORM_SPACING - (reach + other.radius * math.min(other.stretch, 2)) * 0.9)
+		end
+		return score
+	end
+
+	-- Fronts and drylines start storms along themselves where the air allows it
+	local lastInitiation = {}
+
+	local function initiateAlongFronts(force: boolean?)
+		if not SEVERE_ENABLED then
+			return
+		end
+		local severeCount = 0
+		for _, s in storms do
+			if TYPES[s.kind].severe then
+				severeCount += 1
+			end
+		end
+		if severeCount >= MAX_SEVERE then
+			return
+		end
+
+		for _, fr in Fronts.list() do
+			local due = force or now - (lastInitiation[fr.id] or -math.huge) >= INIT_COOLDOWN
+			if fr.fade > 0.45 and due then
+				for _ = 1, 4 do
+					local along = rng:NextNumber(-1, 1) * SPAWN_LIMIT
+					local spot = fr.normal * (fr.d + FRONT_OFFSET) + fr.tangent * along
+
+					if math.abs(spot.X) <= SPAWN_LIMIT and math.abs(spot.Z) <= SPAWN_LIMIT and clearance(spot, 400) >= 0 then
+						local env = StormEnvironment.at(spot.X, spot.Z)
+						if force or (env.mucape >= INIT_CAPE and env.cinh <= INIT_CIN) then
+							local kind
+							if FORCE_TYPE and TYPES[FORCE_TYPE] and TYPES[FORCE_TYPE].group == "severe" then
+								kind = FORCE_TYPE
+							elseif fr.kind == "cold" and rng:NextNumber() < 0.55 then
+								kind = "squall"
+							elseif fr.kind == "dry" and rng:NextNumber() < 0.6 then
+								kind = "supercell"
+							else
+								kind = pickKind("severe", env)
+							end
+
+							lastInitiation[fr.id] = now
+							print(string.format("[Storm] a %s started along the %s", TYPES[kind].name, string.lower(fr.name)))
+							spawnStorm(kind, {
+								center = spot,
+								env = env,
+								front = if kind == "squall" and fr.kind == "cold" then { kind = fr.kind, k = fr.k, normal = fr.normal } else nil,
+							})
+							return
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- Test hook: from the Server context, game.ReplicatedStorage:SetAttribute("InitiateFronts", true) starts a storm along a boundary now
+	ReplicatedStorage:GetAttributeChangedSignal("InitiateFronts"):Connect(function()
+		if ReplicatedStorage:GetAttribute("InitiateFronts") then
+			initiateAlongFronts(true)
+			ReplicatedStorage:SetAttribute("InitiateFronts", nil)
+		end
+	end)
 
 	-- Test hooks: set one of these attributes (from the Server context) to spawn a storm right now
 	ReplicatedStorage:GetAttributeChangedSignal("SpawnStorm"):Connect(function()
@@ -494,12 +627,12 @@ function Storm.start()
 	-- The world starts with weather already out there
 	if SEVERE_ENABLED then
 		for _ = 1, INITIAL_SEVERE do
-			spawnStorm(pickKind("severe"), { mature = true })
+			spawnNatural("severe", { mature = true })
 		end
 	end
 	if SHOWERS_ENABLED then
 		for _ = 1, INITIAL_SHOWERS do
-			spawnStorm(pickKind("shower"), { mature = true })
+			spawnNatural("shower", { mature = true })
 		end
 	end
 
@@ -553,7 +686,7 @@ function Storm.start()
 
 		if SEVERE_ENABLED and now >= nextSevereAt then
 			if severeCount < MAX_SEVERE then
-				spawnStorm(pickKind("severe"))
+				spawnNatural("severe")
 				nextSevereAt = now + rng:NextNumber(SEVERE_GAP[1], SEVERE_GAP[2]) * TIME_SCALE
 			else
 				nextSevereAt = now + 10
@@ -561,10 +694,19 @@ function Storm.start()
 		end
 		if SHOWERS_ENABLED and now >= nextShowerAt then
 			if showerCount < MAX_SHOWERS then
-				spawnStorm(pickKind("shower"))
+				spawnNatural("shower")
 				nextShowerAt = now + rng:NextNumber(SHOWER_GAP[1], SHOWER_GAP[2]) * TIME_SCALE
 			else
 				nextShowerAt = now + 10
+			end
+		end
+
+		initTimer += dt
+		if initTimer >= INIT_EVERY then
+			initTimer = 0
+			local ok, err = pcall(initiateAlongFronts)
+			if not ok then
+				warn("[Storm] initiation: " .. tostring(err))
 			end
 		end
 
@@ -576,7 +718,7 @@ function Storm.start()
 			-- The steering wind carries the storm: it swings toward the wind's direction (plus its own deviation)
 			-- and moves faster or slower as the wind does
 			local heading = math.atan2(s.direction.Z, s.direction.X)
-			if not s.free then
+			if not (s.free or s.front) then
 				local want = CFrame.Angles(0, -math.rad(s.dev), 0):VectorToWorldSpace(GlobalWind.direction())
 				local diff = (math.atan2(want.Z, want.X) - heading + math.pi) % (math.pi * 2) - math.pi
 				heading += math.clamp(diff, -TURN_RATE * dt, TURN_RATE * dt)
@@ -590,8 +732,37 @@ function Storm.start()
 				s.fadeLength = math.min(s.fadeLength, 45)
 			end
 
+			-- Is the air ahead of the storm still feeding it? A severe storm that runs out of instability dies out.
+			s.envTimer = (s.envTimer or 0) - dt
+			if s.envTimer <= 0 and info.severe and s.phase == "active" then
+				s.envTimer = ENV_CHECK
+				local ahead = s.center + s.direction * s.radius * 1.3
+				local e = StormEnvironment.at(ahead.X, ahead.Z)
+				s.env = e
+				if e.mucape < STARVE_CAPE then
+					s.starve = (s.starve or 0) + 1
+					if s.starve >= STARVE_CHECKS and s.activeLength - s.activeTime > 25 then
+						s.activeLength = s.activeTime + 25
+						print(string.format("[Storm] %s %d is running out of fuel (MUCAPE %d) and will die out", info.name, s.id, e.mucape))
+					end
+				else
+					s.starve = 0
+				end
+			end
+
 			s.phaseTime += dt
-			s.center += s.direction * info.speed * (if s.free then 1 else GlobalWind.factor()) * dt
+			-- A squall line that started on a cold front rides along just ahead of it
+			local ride = if s.front then Fronts.find(s.front.kind, s.front.k) else nil
+			if s.front and not ride then
+				s.front = nil
+			end
+			if ride then
+				s.direction = ride.normal
+				local side = Fronts.signed(ride, s.center.X, s.center.Z)
+				s.center += ride.normal * (ride.speed + math.clamp((RIDE_AHEAD - side) * 0.03, -3, 3)) * dt
+			else
+				s.center += s.direction * info.speed * (if s.free then 1 else GlobalWind.factor()) * dt
+			end
 
 			local length = if s.phase == "forming" then s.phaseLength elseif s.phase == "active" then s.activeLength else s.fadeLength
 			local progress = math.clamp(s.phaseTime / length, 0, 1)
