@@ -24,7 +24,9 @@ local MODULES = {
 	"HornInput",
 	"Journal",
 	"Minimap", -- the polygons, paths, balloons and survey panels below all draw on its map layer
+	"OutlookMap",
 	"FrontMap",
+	"FrontPassage",
 	"WarningPolygons",
 	"DamageTrackMap",
 	"SurveyHUD",
@@ -34,6 +36,7 @@ local MODULES = {
 	"FieldKit",
 	"SoundingViewer",
 	"ForecastPanel",
+	"DiscussionPanel",
 	"SteeringReadout",
 	"WarningHUD",
 	"WarningNotices",

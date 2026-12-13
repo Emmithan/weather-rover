@@ -8,6 +8,7 @@ local Weather = require(Shared:WaitForChild("Weather"))
 local Upgrades = require(Shared:WaitForChild("Upgrades"))
 local BiomeVisuals = require(script.Parent.BiomeVisuals)
 local Layout = require(script.Parent.Layout)
+local Fronts = require(ReplicatedStorage.Shared.Fronts)
 
 local Barometer = {}
 
@@ -54,7 +55,7 @@ local function measure(position: Vector3): number
 
 	-- A little natural wobble so the needle never looks frozen
 	local wobble = math.noise(os.clock() * 0.1, 2.5) * 0.8
-	return Weather.pressure(brewing, exposure) + wobble
+	return Weather.pressure(brewing, exposure) + wobble + Fronts.pressureOffset(position.X, position.Z)
 end
 
 function Barometer.start()

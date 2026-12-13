@@ -39,6 +39,8 @@ local function summarize(a)
 	}
 end
 
+StormEnvironment.summarize = summarize
+
 -- The analyzed air over a spot (ignore y). Soundings are slow to run, so the results are kept for a while.
 function StormEnvironment.at(x: number, z: number)
 	local key = math.floor(x / CELL) * 100000 + math.floor(z / CELL)

@@ -48,18 +48,29 @@ local function build(kind: string, k: number, t: number)
 	}
 end
 
--- Every boundary that exists right now
+local cached, cachedAt = nil, -1
+
+-- Every boundary that exists right now (the list is reused for a fraction of a second when you don't ask for a particular time)
 function Fronts.list(t: number?)
-	t = t or GlobalWind.now()
+	local now = os.clock()
+	if not t and cached and now - cachedAt < 0.2 then
+		return cached
+	end
+
+	local at = t or GlobalWind.now()
 	local out = {}
 	for kind, def in KINDS do
-		local k0 = math.floor(t / def.period)
+		local k0 = math.floor(at / def.period)
 		for k = k0 - 1, k0 do
-			local front = build(kind, k, t)
+			local front = build(kind, k, at)
 			if front then
 				table.insert(out, front)
 			end
 		end
+	end
+
+	if not t then
+		cached, cachedAt = out, now
 	end
 	return out
 end
@@ -91,7 +102,7 @@ function Fronts.effects(x: number, z: number, t: number?)
 			out.instab += w * (-0.4 * behind + 0.2 * ahead + 0.15 * conv)
 			out.capCut = math.max(out.capCut, 0.8 * conv * w)
 			out.turn += w * 55 * behind
-			out.boost *= 1 + 0.35 * w * behind
+			out.boost *= (1 + 0.35 * w * behind) * (1 + 0.45 * w * conv) -- a surge as the front goes through
 		else
 			-- Ahead of a dryline is the moist side
 			local dry = smooth(-s / 220)
@@ -108,6 +119,33 @@ function Fronts.effects(x: number, z: number, t: number?)
 
 	out.capCut = math.clamp(out.capCut, 0, 0.9)
 	return out
+end
+
+-- Surface pressure change in hPa: a trough ahead of a cold front, a ridge behind it, and a dip along a dryline
+function Fronts.pressureOffset(x: number, z: number, t: number?): number
+	local out = 0
+	for _, f in Fronts.list(t) do
+		local s = Fronts.signed(f, x, z)
+		local w = f.fade * f.strength
+		if f.kind == "cold" then
+			local trough = math.exp(-((s - 250) / 320) ^ 2)
+			local ridge = smooth(-s / 350) * (1 - smooth((-s - 700) / 1200))
+			out += w * (-3.5 * trough + 4.5 * ridge)
+		else
+			out += w * -2.5 * math.exp(-((s - 40) / 220) ^ 2)
+		end
+	end
+	return out
+end
+
+-- 0 to 1: how close a spot is to a boundary's leading edge
+function Fronts.proximity(x: number, z: number, t: number?): number
+	local best = 0
+	for _, f in Fronts.list(t) do
+		local s = Fronts.signed(f, x, z)
+		best = math.max(best, f.fade * f.strength * math.exp(-((s - 40) / 220) ^ 2))
+	end
+	return best
 end
 
 return Fronts

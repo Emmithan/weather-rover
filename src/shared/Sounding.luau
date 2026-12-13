@@ -65,13 +65,13 @@ local function buildEnv(x: number, z: number, groundY: number, clock: number, ra
 	local capNoise = math.noise(x / 1100 + 7.7, z / 1100 + 2.2, time * 0.0005 + SEED + 5.5)
 
 	-- Fronts and drylines change the air near them
-	local fr = Fronts.effects(x, z, windTime())
+	local fr = Fronts.effects(x, z, if mode.shift == 0 then nil else windTime())
 
 	local instab = math.clamp(0.4 + 0.3 * sun + 0.9 * air + fr.instab, 0, 1)
 	local moist = math.clamp(0.25 + 0.55 * humid + 0.9 * wetNoise + 0.3 * rain + fr.moist, 0, 1)
 
 	return {
-		t0 = Climate.temperatureAt(x, z, groundY, clock) + fr.temp,
+		t0 = Climate.baseTemperatureAt(x, z, groundY, clock) + fr.temp,
 		sun = sun,
 		time = time,
 		instab = instab,
@@ -169,12 +169,13 @@ function Sounding.sample(position: Vector3, groundY: number, clock: number)
 	local td = t - depression
 
 	-- Pressure: lower under and near storms, and thinner with height
+	local fp = Fronts.pressureOffset(position.X, position.Z, if mode.shift == 0 then nil else windTime())
 	local p0
 	if storms then
 		local near = StormInfo.intensityAt(position, StormInfo.widen(StormInfo.get(), 3))
-		p0 = Weather.pressure(ReplicatedStorage:GetAttribute("StormBrewing") or 0, near)
+		p0 = Weather.pressure(ReplicatedStorage:GetAttribute("StormBrewing") or 0, near) + fp
 	else
-		p0 = Weather.pressure(0, 0)
+		p0 = Weather.pressure(0, 0) + fp
 	end
 	local p = pressureAt(env, p0, hm)
 

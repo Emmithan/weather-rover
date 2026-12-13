@@ -93,12 +93,20 @@ local function bump(clock: number, center: number, halfWidth: number): number
 end
 
 -- Temperature in degrees C: altitude, time of day and the biome's own climate
-function Climate.temperatureAt(x: number, z: number, altitude: number, clock: number?): number
+function Climate.baseTemperatureAt(x: number, z: number, altitude: number, clock: number?): number
 	clock = clock or Lighting.ClockTime
 	local _, biome = Climate.ground(x, z)
 	local info = INFO[biome] or INFO[WorldGen.PLAINS]
 	local day = math.sin((clock - 10) / 24 * 2 * math.pi)
 	return Weather.temperatureAt(altitude, clock) + info.temp + day * 9 * (info.swing - 1) - (ReplicatedStorage:GetAttribute("ClimateCold") or 0)
+end
+
+local Fronts -- loaded the first time it's needed (Fronts depends on GlobalWind, which depends on this file)
+
+-- The temperature at a spot, including the cold air behind a front and the warm air ahead of it
+function Climate.temperatureAt(x: number, z: number, altitude: number, clock: number?): number
+	Fronts = Fronts or require(script.Parent.Fronts)
+	return Climate.baseTemperatureAt(x, z, altitude, clock) + Fronts.effects(x, z).temp
 end
 
 -- 0 = rain, 1 = snow, with sleet in between

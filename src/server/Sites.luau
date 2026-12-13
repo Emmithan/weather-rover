@@ -13,6 +13,7 @@ local Climate = require(ReplicatedStorage.Shared.Climate)
 local Sounding = require(ReplicatedStorage.Shared.Sounding)
 local Stations = require(script.Parent.Stations)
 local Balloons = require(script.Parent.Balloons)
+local Fronts = require(ReplicatedStorage.Shared.Fronts)
 
 local Sites = {}
 
@@ -24,6 +25,7 @@ local function measure(position: Vector3, player: Player)
 	local wide = StormInfo.widen(storm, Upgrades.barometerRange(level))
 	local nearby = StormInfo.intensityAt(position, wide)
 	local brewing = ReplicatedStorage:GetAttribute("StormBrewing") or 0
+	local front = Fronts.effects(position.X, position.Z)
 
 	local conditions = "settled"
 	if exposure > 0.25 then
@@ -35,12 +37,15 @@ local function measure(position: Vector3, player: Player)
 	-- Dust storms and snow squalls count as unsettled weather too (so readings in them pay the bonus)
 	if conditions == "settled" and math.max(Climate.dustAt(position), Climate.squallAt(position)) > 0.3 then
 		conditions = "unsettled"
+		if conditions == "settled" and Fronts.proximity(position.X, position.Z) > 0.5 then
+			conditions = "unsettled"
+		end
 	end
 
 	return {
 		temperature = Climate.temperatureAt(position.X, position.Z, position.Y, Lighting.ClockTime),
-		pressure = Weather.pressure(brewing, nearby),
-		wind = Weather.windSpeed(position.Y, exposure),
+		pressure = Weather.pressure(brewing, nearby) + Fronts.pressureOffset(position.X, position.Z),
+		wind = Weather.windSpeed(position.Y, exposure) * front.boost,
 		altitude = position.Y,
 		conditions = conditions,
 		clock = Lighting.ClockTime,
