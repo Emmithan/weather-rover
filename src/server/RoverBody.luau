@@ -83,6 +83,7 @@ function RoverBody.build(model: Model)
 	chassis.Material = METALLIC
 	seat.Color = GRAPHITE
 	seat.Material = Enum.Material.Fabric
+	seat.HeadsUpDisplay = false
 
 	-- Keep the original weight and grip: a material change alone makes these parts far heavier
 	chassis.CustomPhysicalProperties = PhysicalProperties.new(Enum.Material.Plastic)
