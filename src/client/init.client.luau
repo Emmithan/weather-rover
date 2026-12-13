@@ -8,6 +8,7 @@ local MODULES = {
 	"StormVisuals", -- before BiomeVisuals, which adds to the fog and tint it sets
 	"BiomeVisuals",
 	"StormCloud",
+	"SkyClouds",
 	"StormSound",
 	"WetGround",
 	"Ripples",
