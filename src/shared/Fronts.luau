@@ -148,4 +148,16 @@ function Fronts.proximity(x: number, z: number, t: number?): number
 	return best
 end
 
+local GlobalWind = require(script.Parent.GlobalWind)
+
+-- The wind near the ground at a spot: the global flow, turned and strengthened by any front
+function Fronts.surfaceWind(x: number, z: number, t: number?): Vector3
+	local east, north = GlobalWind.profile(10, t)
+	local fx = Fronts.effects(x, z, t)
+	local turn = math.rad(fx.turn)
+	local e = (east * math.cos(turn) + north * math.sin(turn)) * fx.boost
+	local n = (-east * math.sin(turn) + north * math.cos(turn)) * fx.boost
+	return Vector3.new(e, 0, -n)
+end
+
 return Fronts

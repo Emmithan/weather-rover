@@ -14,6 +14,9 @@ BiomeVisuals.state = { dust = 0, snow = 0, mist = 0, frost = 0, temp = 15, biome
 local state = BiomeVisuals.state
 
 local WIND = Climate.WIND
+state.windDir = WIND
+state.windSpeed = 5
+local windVec = Vector3.new(WIND.X * 5, 0, WIND.Z * 5) -- the surface wind at the camera (m/s), smoothed
 local SOFT = "rbxasset://textures/particles/smoke_main.dds"
 
 -- Look
@@ -261,7 +264,7 @@ function BiomeVisuals.start()
 	local function updatePools(position: Vector3)
 		now.t = Climate.time()
 		now.clock = Lighting.ClockTime
-		now.wet = ReplicatedStorage:GetAttribute("GroundWetness") or 0
+		now.wet = Wetness.get()
 
 		local dustWanted = {}
 		for _, c in cellsAround(position.X, position.Z, DUST, function(x, z, _, key)
@@ -330,7 +333,7 @@ function BiomeVisuals.start()
 		assign(pools.veil, veils)
 	end
 
-	local target = { dust = 0, snow = 0, mist = 0, frost = 0 }
+	local target = { dust = 0, snow = 0, mist = 0, frost = 0, wind = windVec }
 	local sampleTimer, poolTimer, findTimer = 0, UPDATE_EVERY, 0
 	local rainEmitter, hailEmitter = nil, nil
 	local warned = false
@@ -357,6 +360,7 @@ function BiomeVisuals.start()
 			state.temp = temp
 			state.biome = Climate.name(position.X, position.Z)
 			target.frost = Climate.frostAt(position, clock)
+			target.wind = Climate.windVector(position.X, position.Z)
 
 			local tags = {}
 			if state.snow > 0.15 then
@@ -381,14 +385,19 @@ function BiomeVisuals.start()
 		state.snow += (target.snow - state.snow) * k
 		state.mist += (target.mist - state.mist) * k
 		state.frost += (target.frost - state.frost) * math.min(dt * 0.4, 1) -- frost forms and melts slowly
+		windVec = windVec:Lerp(target.wind, math.min(dt * 1.5, 1))
+		local speed = windVec.Magnitude
+		local windDir = if speed > 0.05 then windVec / speed else WIND
+		state.windDir, state.windSpeed = windDir, speed
 
 		-- Particles
 		snowPart.CFrame = CFrame.new(position + Vector3.new(0, 45, 0))
 		snowEmitter.Rate = SNOW_RATE * state.snow
+		snowEmitter.Acceleration = Vector3.new(windDir.X, 0, windDir.Z) * (7 * math.clamp(speed / 5, 0.4, 3))
 		snowEmitter.Enabled = state.snow > 0.03
 
 		local origin = position + Vector3.new(0, 8, 0)
-		dustPart.CFrame = CFrame.lookAt(origin - WIND * 70, origin)
+		dustPart.CFrame = CFrame.lookAt(origin - windDir * 70, origin)
 		dustEmitter.Rate = DUST_RATE * state.dust
 		dustEmitter.Enabled = state.dust > 0.03
 
@@ -424,10 +433,12 @@ function BiomeVisuals.start()
 			atmosphere.Decay = atmosphere.Decay:Lerp(DUST_DECAY, state.dust * 0.8):Lerp(SNOW_DECAY, state.snow * 0.5)
 		end
 
-		-- The grass sways harder in a dust storm (capped, in case nothing else is resetting the wind)
+		-- The grass and trees lean the way the surface wind blows, harder in a dust storm
 		local wind = workspace.GlobalWind
 		if wind.Magnitude < 70 then
-			workspace.GlobalWind = wind + WIND * (35 * state.dust + 10 * state.snow)
+			local mag = math.max(math.sqrt(wind.X ^ 2 + wind.Z ^ 2), speed * 1.2)
+			workspace.GlobalWind = Vector3.new(windDir.X * mag, wind.Y, windDir.Z * mag)
+				+ windDir * (35 * state.dust + 10 * state.snow)
 		end
 
 		-- The world's dust walls, mist banks and squall clouds

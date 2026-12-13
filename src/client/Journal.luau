@@ -1,6 +1,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
 
 local EFScale = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("EFScale"))
 local SoundingTab = require(script.Parent.SoundingTab)
@@ -127,7 +128,7 @@ function Journal.start()
 	new("UICorner", { CornerRadius = UDim.new(0, 6) }, logTab)
 
 	local surveysTab = new("TextButton", {
-		Position = UDim2.fromOffset(138, 48),
+		Position = UDim2.fromOffset(120, 48),
 		Size = UDim2.fromOffset(112, 30),
 		BorderSizePixel = 0,
 		Font = Enum.Font.GothamBold,
@@ -138,7 +139,7 @@ function Journal.start()
 	new("UICorner", { CornerRadius = UDim.new(0, 6) }, surveysTab)
 
 	local soundingsTab = new("TextButton", {
-		Position = UDim2.fromOffset(256, 48),
+		Position = UDim2.fromOffset(220, 48),
 		Size = UDim2.fromOffset(112, 30),
 		BorderSizePixel = 0,
 		Font = Enum.Font.GothamBold,
@@ -148,8 +149,19 @@ function Journal.start()
 	}, window)
 	new("UICorner", { CornerRadius = UDim.new(0, 6) }, soundingsTab)
 
+	local forecastsTab = new("TextButton", {
+		Position = UDim2.fromOffset(420, 48),
+		Size = UDim2.fromOffset(96, 30),
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamBold,
+		TextSize = 12,
+		TextColor3 = Color3.new(1, 1, 1),
+		Text = "FORECASTS",
+	}, window)
+	new("UICorner", { CornerRadius = UDim.new(0, 6) }, forecastsTab)
+
 	local patternsTab = new("TextButton", {
-		Position = UDim2.fromOffset(374, 48),
+		Position = UDim2.fromOffset(320, 48),
 		Size = UDim2.fromOffset(112, 30),
 		BorderSizePixel = 0,
 		Font = Enum.Font.GothamBold,
@@ -491,19 +503,102 @@ function Journal.start()
 		end
 	end
 
+	local function buildForecasts()
+		local days = {}
+		local raw = ReplicatedStorage:GetAttribute("ForecastVerification")
+		if type(raw) == "string" and raw ~= "" then
+			local ok, data = pcall(function()
+				return HttpService:JSONDecode(raw)
+			end)
+			if ok and type(data) == "table" then
+				days = data
+			end
+		end
+
+		if #days == 0 then
+			new("TextLabel", {
+				BackgroundTransparency = 1,
+				Size = UDim2.fromScale(1, 1),
+				Font = Enum.Font.GothamMedium,
+				TextSize = 16,
+				TextColor3 = MUTED,
+				TextWrapped = true,
+				Text = "No forecast has been scored yet.\nAt 6:00 each day the outlook is compared with the storms and tornadoes that happened.",
+			}, content)
+			return
+		end
+
+		local list = new("ScrollingFrame", {
+			BackgroundTransparency = 1,
+			Size = UDim2.fromScale(1, 1),
+			BorderSizePixel = 0,
+			ScrollBarThickness = 6,
+			CanvasSize = UDim2.new(),
+			AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		}, content)
+		new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+
+		local gradeColor = {
+			A = Color3.fromRGB(120, 220, 150), B = Color3.fromRGB(170, 225, 110), C = Color3.fromRGB(255, 205, 60),
+			D = Color3.fromRGB(255, 150, 50), F = Color3.fromRGB(255, 90, 80),
+		}
+		for i = #days, 1, -1 do
+			local d = days[i]
+			local row = new("Frame", { LayoutOrder = #days - i, Size = UDim2.new(1, -10, 0, 52), BackgroundColor3 = ROW, BorderSizePixel = 0 }, list)
+			new("UICorner", { CornerRadius = UDim.new(0, 6) }, row)
+			new("TextLabel", {
+				BackgroundTransparency = 1,
+				Position = UDim2.fromOffset(12, 0),
+				Size = UDim2.fromOffset(50, 52),
+				Font = Enum.Font.GothamBold,
+				TextSize = 30,
+				TextColor3 = gradeColor[d.grade],
+				Text = d.grade,
+			}, row)
+			new("TextLabel", {
+				BackgroundTransparency = 1,
+				Position = UDim2.fromOffset(70, 6),
+				Size = UDim2.new(1, -80, 0, 18),
+				Font = Enum.Font.GothamBold,
+				TextSize = 14,
+				TextColor3 = Color3.new(1, 1, 1),
+				TextXAlignment = Enum.TextXAlignment.Left,
+				Text = string.format("DAY %d  -  SCORE %d", d.day, d.score),
+			}, row)
+			new("TextLabel", {
+				BackgroundTransparency = 1,
+				Position = UDim2.fromOffset(70, 28),
+				Size = UDim2.new(1, -80, 0, 18),
+				Font = Enum.Font.Gotham,
+				TextSize = 12,
+				TextColor3 = Color3.fromRGB(190, 200, 210),
+				TextXAlignment = Enum.TextXAlignment.Left,
+				Text = string.format(
+					"%d events%s  |  %d%% caught  |  %d%% of elevated areas had nothing",
+					d.events,
+					if d.maxEF then string.format(" (%d tornado%s, up to EF%d)", d.tornadoes, if d.tornadoes == 1 then "" else "es", d.maxEF) else "",
+					d.pod,
+					d.far
+				),
+			}, row)
+		end
+	end
+
 	local function refresh()
 		stale = false
 		countLabel.Text = if tab == "surveys"
 			then string.format("%d survey%s", #surveys, if #surveys == 1 then "" else "s")
 			elseif tab == "soundings" then SoundingTab.summary()
+			elseif tab == "forecasts" then "forecast scores"
 			else string.format("%d reading%s", #entries, if #entries == 1 then "" else "s")
-
+			
 		local active = Color3.fromRGB(0, 150, 190)
 		local idle = Color3.fromRGB(45, 55, 70)
 		logTab.BackgroundColor3 = if tab == "log" then active else idle
 		surveysTab.BackgroundColor3 = if tab == "surveys" then active else idle
 		soundingsTab.BackgroundColor3 = if tab == "soundings" then active else idle
 		patternsTab.BackgroundColor3 = if tab == "patterns" then active else idle
+		forecastsTab.BackgroundColor3 = if tab == "forecasts" then active else idle
 
 		clearContent()
 		if tab == "log" then
@@ -512,6 +607,8 @@ function Journal.start()
 			buildSurveys()
 		elseif tab == "soundings" then
 			SoundingTab.build(content, refresh)
+		elseif tab == "forecasts" then 
+			buildForecasts()
 		else
 			buildPatterns()
 		end
@@ -540,6 +637,15 @@ function Journal.start()
 	patternsTab.Activated:Connect(function()
 		tab = "patterns"
 		refresh()
+	end)
+	forecastsTab.Activated:Connect(function()
+		tab = "forecasts"
+		refresh()
+	end)
+	ReplicatedStorage:GetAttributeChangedSignal("ForecastVerification"):Connect(function()
+		if window.Visible and tab == "forecasts" then
+			refresh()
+		end
 	end)
 	chip.Activated:Connect(toggle)
 	UserInputService.InputBegan:Connect(function(input, processed)

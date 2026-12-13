@@ -109,6 +109,21 @@ function Climate.temperatureAt(x: number, z: number, altitude: number, clock: nu
 	return Climate.baseTemperatureAt(x, z, altitude, clock) + Fronts.effects(x, z).temp
 end
 
+-- The wind near the ground at a spot (m/s, world vector): the global flow, turned and strengthened by any front
+function Climate.windVector(x: number, z: number): Vector3
+	Fronts = Fronts or require(script.Parent.Fronts)
+	return Fronts.surfaceWind(x, z)
+end
+
+-- The direction that wind blows toward, as a unit vector (the old fixed direction if the air is dead calm)
+function Climate.windDirection(x: number, z: number): Vector3
+	local w = Climate.windVector(x, z)
+	if w.Magnitude < 0.05 then
+		return WIND
+	end
+	return w.Unit
+end
+
 -- 0 = rain, 1 = snow, with sleet in between
 local function snowFromTemp(temp: number): number
 	return smooth((1.5 - temp) / 3.5)

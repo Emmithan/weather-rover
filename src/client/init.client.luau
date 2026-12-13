@@ -25,6 +25,7 @@ local MODULES = {
 	"Journal",
 	"Minimap", -- the polygons, paths, balloons and survey panels below all draw on its map layer
 	"OutlookMap",
+	"WatchMap",
 	"FrontMap",
 	"FrontPassage",
 	"WarningPolygons",

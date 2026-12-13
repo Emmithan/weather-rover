@@ -11,6 +11,8 @@ local StormInfo = require(ReplicatedStorage.Shared.StormInfo)
 local Storm = require(script.Parent.Storm)
 local StormEnvironment = require(script.Parent.StormEnvironment)
 local World = require(script.Parent.World)
+local Watches = require(script.Parent.Watches)
+local Verify = require(script.Parent.Verify)
 
 local Convective = {}
 
@@ -27,6 +29,7 @@ local DEAD_AIR = { mucape = 0, cape = 0, cinh = 200, shearKt = 0, srh1 = 0, srh3
 
 local cells = {} -- flat list: (a - 1) * N + b, with a going west to east and b going north to south
 local ready = false
+Convective.cells = cells
 
 local function compass(x: number, z: number): string
 	local bearing = math.deg(math.atan2(x, -z)) % 360
@@ -193,6 +196,11 @@ local function build()
 		end
 	end
 	table.insert(sections, { t = "THE AIR MASS", b = table.concat(air, " ") })
+	local watchLines = {}
+	for _, w in Watches.list() do
+		table.insert(watchLines, string.format("%s over %s, %d min left.", w.name, place((w.x1 + w.x2) / 2, (w.z1 + w.z2) / 2), math.max(math.ceil(w.left / 60), 1)))
+	end
+	table.insert(sections, { t = "WATCHES", b = if #watchLines > 0 then table.concat(watchLines, "\n\n") else "No watches are in effect." })
 
 	-- Severe threat
 	local threat
@@ -298,6 +306,8 @@ local function publishDiscussion()
 end
 
 function Convective.start()
+	Watches.start()
+	Verify.start()
 	task.spawn(function()
 		while true do
 			for a = 1, N do
@@ -318,6 +328,15 @@ function Convective.start()
 					"[Convective] outlook updated: none %d, marginal %d, slight %d, enhanced %d, moderate %d, high %d | max MUCAPE %d, max STP %.1f",
 					st.counts[0], st.counts[1], st.counts[2], st.counts[3], st.counts[4], st.counts[5], st.maxCape, st.maxStp
 				))
+
+				local ok, err = pcall(function()
+					Watches.update(cells, N, STEP)
+					Verify.snapshot(cells, N, E)
+				end)
+				if not ok then
+					warn("[Convective] watches: " .. tostring(err))
+				end
+
 			end
 
 			local waited = 0

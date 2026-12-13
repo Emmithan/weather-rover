@@ -1179,7 +1179,10 @@ function Storm.affect(rover: Model)
 		local biomeTime = Climate.time()
 		local dust = Climate.dustAt(position, biomeTime)
 		if dust > 0.02 then
-			push += Climate.WIND * dust * DUST_PUSH
+			local w = Fronts.surfaceWind(position.X, position.Z)
+			if w.Magnitude > 0.1 then
+				push += w.Unit * dust * DUST_PUSH
+			end
 		end
 		local snow = Climate.snowAt(position, rain, biomeTime)
 		local ice = Climate.groundSnow(position)
