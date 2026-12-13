@@ -417,7 +417,8 @@ function BiomeVisuals.start()
 		end
 
 		-- Screen tint: dusty and dim, or bright and blue-white
-		grade.TintColor = Color3.new(1, 1, 1):Lerp(DUST_TINT, state.dust * 0.8):Lerp(SNOW_TINT, state.snow * 0.6):Lerp(Color3.fromRGB(225, 238, 255), state.frost * 0.3)		grade.Brightness = -0.1 * state.dust + 0.05 * state.snow - 0.03 * state.mist
+		grade.TintColor = Color3.new(1, 1, 1):Lerp(DUST_TINT, state.dust * 0.8):Lerp(SNOW_TINT, state.snow * 0.6):Lerp(Color3.fromRGB(225, 238, 255), state.frost * 0.3)		
+		grade.Brightness = -0.1 * state.dust + 0.05 * state.snow - 0.03 * state.mist
 		grade.Saturation = -0.22 * state.dust - 0.22 * state.snow
 		grade.Contrast = -0.06 * state.dust - 0.04 * state.mist
 
