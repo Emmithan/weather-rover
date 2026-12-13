@@ -6,6 +6,10 @@ local Watches = {}
 local DURATION = 600 -- seconds a watch lasts (a new pass over the same area renews it)
 local TOR_STP = 1.5 -- an ENHANCED cell with at least this much STP gets a Tornado Watch
 
+local MAX_LIFE = 900 -- a watch can be renewed for at most this long in total
+local COOLDOWN = 600 -- after one ends, nothing new goes up over the same area for this long
+local recent = {} -- watches that just ended
+
 local list = {} -- { id, kind, name, x1, z1, x2, z2, ex (server time) }
 local nextId = 1
 local issued: RemoteEvent
@@ -61,15 +65,32 @@ local function publish()
 end
 
 local function place(kind: string, x1, z1, x2, z2)
-	local ex = workspace:GetServerTimeNow() + DURATION
+	local now = workspace:GetServerTimeNow()
+
 	for _, w in list do
 		if w.kind == kind and overlaps(w, x1, z1, x2, z2) then
-			w.x1, w.z1, w.x2, w.z2, w.ex = x1, z1, x2, z2, ex -- renewed
+			local cap = w.born + MAX_LIFE
+			if now < cap then -- renewed, but never past its cap
+				w.x1, w.z1, w.x2, w.z2 = x1, z1, x2, z2
+				w.ex = math.min(now + DURATION, cap)
+			end
 			return
 		end
 	end
 
-	local w = { id = nextId, kind = kind, name = if kind == "tor" then "TORNADO WATCH" else "SEVERE T-STORM WATCH", x1 = x1, z1 = z1, x2 = x2, z2 = z2, ex = ex }
+	for i = #recent, 1, -1 do
+		local r = recent[i]
+		if r.free <= now then
+			table.remove(recent, i)
+		elseif r.kind == kind and overlaps(r, x1, z1, x2, z2) then
+			return -- too soon after the last one
+		end
+	end
+
+	local w = {
+		id = nextId, kind = kind, name = if kind == "tor" then "TORNADO WATCH" else "SEVERE T-STORM WATCH",
+		x1 = x1, z1 = z1, x2 = x2, z2 = z2, born = now, ex = now + DURATION,
+	}
 	nextId += 1
 	table.insert(list, w)
 	print(string.format("[Watches] %s #%d issued", w.name, w.id))
@@ -129,7 +150,8 @@ function Watches.start()
 			local now, changed = workspace:GetServerTimeNow(), false
 			for i = #list, 1, -1 do
 				if list[i].ex <= now then
-					table.remove(list, i)
+					local w = table.remove(list, i)
+					table.insert(recent, { kind = w.kind, x1 = w.x1, z1 = w.z1, x2 = w.x2, z2 = w.z2, free = now + COOLDOWN })
 					changed = true
 				end
 			end

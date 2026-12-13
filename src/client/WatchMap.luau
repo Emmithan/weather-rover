@@ -7,6 +7,7 @@ local WorldGen = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("
 local Layout = require(script.Parent.Layout)
 local MapData = require(script.Parent.MapData)
 local Minimap = require(script.Parent.Minimap)
+local Layers = require(script.Parent.MapLayers)
 
 local WatchMap = {}
 
@@ -66,13 +67,14 @@ function WatchMap.start()
 		local function redraw()
 			watches = read()
 			for _, d in drawn do
-				d:Destroy()
+				d.box:Destroy()
 			end
 			table.clear(drawn)
 
 			for _, w in watches do
 				local color = if w.k == "tor" then RED else YELLOW
 				local box = Instance.new("Frame")
+				box.Visible = Layers.get("watches")
 				box.Position = UDim2.fromScale((w.x1 + half) / size, (w.z1 + half) / size)
 				box.Size = UDim2.fromScale((w.x2 - w.x1) / size, (w.z2 - w.z1) / size)
 				box.BackgroundColor3 = color
@@ -96,12 +98,24 @@ function WatchMap.start()
 				tag.Text = (if w.k == "tor" then "TOR WATCH #" else "SVR WATCH #") .. w.id
 				tag.ZIndex = 4
 				tag.Parent = box
-				table.insert(drawn, box)
+				table.insert(drawn, { box = box, tag = tag, w = w })
 			end
 		end
 
 		ReplicatedStorage:GetAttributeChangedSignal("Watches"):Connect(redraw)
 		redraw()
+
+		Layers.onChange(function(key) if key == "watches" then redraw() end end)
+
+		while true do
+			task.wait(1)
+			local now = workspace:GetServerTimeNow()
+			for _, d in drawn do
+				local left = math.max(math.floor(d.w.ex - now), 0)
+				d.tag.Text = string.format("%s #%d  %d:%02d", if d.w.k == "tor" then "TOR WATCH" else "SVR WATCH", d.w.id, left // 60, left % 60)
+			end
+		end
+
 	end)
 
 	task.spawn(function()

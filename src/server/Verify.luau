@@ -11,7 +11,7 @@ local Verify = {}
 local TYPES = StormInfo.TYPES
 local KEEP = 12 -- days of history kept
 local SEVERE_EVERY = 90 -- seconds between severe-storm events from one storm
-local NEAR = 1.6 -- an elevated cell with an event within this many cells isn't a false alarm
+local NEAR = 2.5 -- an elevated cell with an event within this many cells isn't a false alarm
 
 local grid = nil -- { n, e, step }
 local dayMax = {} -- the highest risk level each cell had during the day
@@ -58,7 +58,7 @@ local function closeDay()
 	local elevated, false_ = 0, 0
 	if grid then
 		for i, level in dayMax do
-			if level >= 2 then
+			if level >= 3 then
 				elevated += 1
 				local a, b = (i - 1) // grid.n, (i - 1) % grid.n
 				local hit = false
@@ -78,7 +78,7 @@ local function closeDay()
 
 	local pod = if #events > 0 then hits / #events else 1
 	local far = if elevated > 0 then false_ / elevated else 0
-	local score = math.floor(100 * (0.6 * pod + 0.4 * (1 - far)) + 0.5)
+	local score = math.floor(100 * (0.7 * pod + 0.3 * (1 - far)) + 0.5)
 	if #events == 0 and elevated == 0 then
 		score = 100
 	end

@@ -10,10 +10,13 @@ local Detection = require(Shared:WaitForChild("Detection"))
 local Upgrades = require(Shared:WaitForChild("Upgrades"))
 local MapData = require(script.Parent.MapData)
 local Layout = require(script.Parent.Layout)
+local Layers = require(script.Parent.MapLayers)
+local Layers = require(script.Parent.MapLayers)
 
 local Minimap = {}
 
 local MAP_PIXELS = 180 -- size of the map on screen
+local BIG_PIXELS = 640
 local GRID = 40 -- terrain cells per side that are kept up to date around you
 local VIEW_CELLS = 36 -- cells across the visible map (the spare ones hide the scrolling at the edge)
 local LEVELS = { 8, 22, 56, 114 } -- studs per cell at each zoom level (press M); the last shows the whole map
@@ -110,6 +113,7 @@ function Minimap.start()
 	local size = WorldGen.SIZE
 	local half = size / 2
 	local halfGrid = GRID / 2
+	local mapPixels = MAP_PIXELS
 
 	local gui = new("ScreenGui", { Name = "Minimap", ResetOnSpawn = false }, playerGui)
 	gui = Layout.root(gui)
@@ -118,7 +122,7 @@ function Minimap.start()
 	local frame = new("Frame", {
 		AnchorPoint = Vector2.new(1, 1),
 		Position = UDim2.new(1, -16, 1, -256),
-		Size = UDim2.fromOffset(MAP_PIXELS + 8, MAP_PIXELS + 8),
+		Size = UDim2.fromOffset(mapPixels + 8, mapPixels + 8),
 		BackgroundColor3 = DARK,
 		BackgroundTransparency = 0.2,
 		BorderSizePixel = 0,
@@ -127,7 +131,7 @@ function Minimap.start()
 
 	local clip = new("Frame", {
 		Position = UDim2.fromOffset(4, 4),
-		Size = UDim2.fromOffset(MAP_PIXELS, MAP_PIXELS),
+		Size = UDim2.fromOffset(mapPixels, mapPixels),
 		BackgroundColor3 = VOID,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
@@ -137,7 +141,7 @@ function Minimap.start()
 	local level = 1
 	local wantedLevel = 1
 	local cell = LEVELS[1]
-	local px = MAP_PIXELS / (VIEW_CELLS * cell) -- screen pixels per stud
+	local px = mapPixels / (VIEW_CELLS * cell) -- screen pixels per stud
 
 	-- Radar view state
 	local mode = 1
@@ -564,7 +568,7 @@ function Minimap.start()
 	local function setLevel(newLevel: number)
 		level = newLevel
 		cell = LEVELS[level]
-		px = MAP_PIXELS / (VIEW_CELLS * cell)
+		px = mapPixels / (VIEW_CELLS * cell)
 		content.Size = UDim2.fromOffset(size * px, size * px)
 		zoomLabel.Text = string.format("[M] %d STUDS WIDE", VIEW_CELLS * cell)
 
@@ -735,6 +739,33 @@ function Minimap.start()
 		end
 	end
 
+	local expanded, savedLevel = false, 1
+	local function setExpanded(on: boolean)
+		if on == expanded then
+			return
+		end
+		expanded = on
+		mapPixels = if on then BIG_PIXELS else MAP_PIXELS
+
+		local screen = gui.Parent
+		if screen and screen:IsA("ScreenGui") then
+			screen.DisplayOrder = if on then 20 else 0
+		end
+		frame.AnchorPoint = if on then Vector2.new(0.5, 0.5) else Vector2.new(1, 1)
+		frame.Position = if on then UDim2.fromScale(0.5, 0.5) else UDim2.new(1, -16, 1, -256)
+		frame.Size = UDim2.fromOffset(mapPixels + 8, mapPixels + 8)
+		clip.Size = UDim2.fromOffset(mapPixels, mapPixels)
+		px = mapPixels / (VIEW_CELLS * cell)
+		content.Size = UDim2.fromOffset(size * px, size * px)
+
+		if on then
+			savedLevel = wantedLevel
+			wantedLevel = #LEVELS
+		else
+			wantedLevel = savedLevel
+		end
+	end
+
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if processed then
 			return
@@ -747,6 +778,8 @@ function Minimap.start()
 			modeLabel.Text = MODES[mode] .. " [V]"
 			radarTimer = 1 -- redraw the radar right away
 			hideRadar()
+		elseif input.KeyCode == Enum.KeyCode.N then
+			setExpanded(not expanded)
 		end
 	end)
 
@@ -762,8 +795,8 @@ function Minimap.start()
 
 		-- Slide the map so you stay in the center
 		content.Position = UDim2.fromOffset(
-			MAP_PIXELS / 2 - (position.X + half) * px,
-			MAP_PIXELS / 2 - (position.Z + half) * px
+			mapPixels / 2 - (position.X + half) * px,
+			mapPixels / 2 - (position.Z + half) * px
 		)
 
 		if built then
@@ -778,6 +811,7 @@ function Minimap.start()
 
 		-- Gray out sites you've surveyed
 		for id, marker in markers do
+			marker.frame.Visible = Layers.get("sites")
 			if MapData.collected[id] and not marker.done then
 				marker.done = true
 				marker.frame.BackgroundColor3 = GRAY
@@ -798,8 +832,14 @@ function Minimap.start()
 			radarTimer = 1
 		end
 
+		local radarOn = Layers.get("radar")
+		if not radarOn and (radarShown or refLegend.Visible or velLegend.Visible) then
+			hideRadar()
+			refLegend.Visible, velLegend.Visible = false, false
+		end
+
 		radarTimer += dt
-		if not sweep and radarTimer >= 1 / RADAR_RATE then
+		if radarOn and not sweep and radarTimer >= 1 / RADAR_RATE then
 			radarTimer = 0
 			beginSweep(storm, active, position)
 		end
@@ -807,7 +847,7 @@ function Minimap.start()
 
 		-- Tornado ring (it's part of the reflectivity picture)
 		local tornado = StormInfo.tornado()
-		debrisRing.Visible = mode == 1 and tornado.strength > 0.3
+		debrisRing.Visible = radarOn and mode == 1 and tornado.strength > 0.3
 		if debrisRing.Visible then
 			debrisRing.Position = UDim2.fromScale((tornado.position.X + half) / size, (tornado.position.Z + half) / size)
 			local pulse = 18 + math.sin(os.clock() * 6) * 3
@@ -815,7 +855,8 @@ function Minimap.start()
 		end
 
 		-- Mesocyclone circles and tornadic vortex signature triangles
-		Detection.update(dt)
+		local detectOn = Layers.get("detect")
+		if detectOn then Detection.update(dt) end
 
 		local radarRange = Upgrades.radarRange(Players.LocalPlayer:GetAttribute("RadarLevel") or 0)
 		local outOfRange = false
@@ -827,7 +868,7 @@ function Minimap.start()
 				detectMarkers[id] = set
 			end
 
-			local meso = record.meso
+			local meso = if detectOn then record.meso else nil
 			if meso and Vector2.new(meso.x - position.X, meso.z - position.Z).Magnitude > radarRange then
 				meso, outOfRange = nil, true
 			end
@@ -846,7 +887,7 @@ function Minimap.start()
 				set.mesoPos = nil
 			end
 
-			local tvs = record.tvs
+			local tvs = if detectOn then record.tvs else nil
 			if tvs and Vector2.new(tvs.x - position.X, tvs.z - position.Z).Magnitude > radarRange then
 				tvs, outOfRange = nil, true
 			end
@@ -887,7 +928,7 @@ function Minimap.start()
 			if other ~= Players.LocalPlayer then
 				local marker = markerFor(other)
 				local root = other.Character and other.Character:FindFirstChild("HumanoidRootPart")
-				marker.dot.Visible = root ~= nil
+				marker.dot.Visible = root ~= nil and Layers.get("players")
 				if root then
 					marker.dot.Position = UDim2.fromScale((root.Position.X + half) / size, (root.Position.Z + half) / size)
 					marker.name.Visible = level <= 2
@@ -898,9 +939,9 @@ function Minimap.start()
 		-- Off the map? Pin a pointer to the edge, aimed at the storm
 		local dx = (storm.center.X - position.X) * px
 		local dz = (storm.center.Z - position.Z) * px
-		local edge = MAP_PIXELS / 2
+		local edge = mapPixels / 2
 		local largest = math.max(math.abs(dx), math.abs(dz))
-		if active and largest > edge then
+		if active and largest > edge and Layers.get("pointer") then
 			local scale = (edge - 12) / largest
 			pointer.Position = UDim2.fromOffset(edge + dx * scale, edge + dz * scale)
 			pointer.Visible = true

@@ -38,6 +38,7 @@ local MODULES = {
 	"SoundingViewer",
 	"ForecastPanel",
 	"DiscussionPanel",
+	"MapSettings",
 	"SteeringReadout",
 	"WarningHUD",
 	"WarningNotices",

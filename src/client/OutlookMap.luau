@@ -5,6 +5,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Outlook = require(Shared:WaitForChild("Outlook"))
 local WorldGen = require(Shared:WaitForChild("WorldGen"))
 local Minimap = require(script.Parent.Minimap)
+local Layers = require(script.Parent.MapLayers)
 
 local OutlookMap = {}
 
@@ -13,10 +14,8 @@ local FINE = 2 -- overlay cells per outlook cell, each way (bilinear, so the cat
 local apply: (() -> ())? = nil
 
 function OutlookMap.setEnabled(on: boolean)
-	OutlookMap.enabled = on
-	if apply then
-		apply()
-	end
+    OutlookMap.enabled = on
+    Layers.set("outlook", on)
 end
 
 function OutlookMap.start()
@@ -27,6 +26,7 @@ function OutlookMap.start()
 		local content = Minimap.content
 		local clip = content.Parent
 		local size = WorldGen.SIZE
+		Layers.onChange(function(key, on) if key == "outlook" then OutlookMap.enabled = on if apply then apply() end end end)
 		local half = size / 2
 
 		local frames, levels = {}, {}

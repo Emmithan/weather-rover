@@ -6,6 +6,7 @@ local Fronts = require(Shared:WaitForChild("Fronts"))
 local WorldGen = require(Shared:WaitForChild("WorldGen"))
 local MapData = require(script.Parent.MapData)
 local Minimap = require(script.Parent.Minimap)
+local Layers = require(script.Parent.MapLayers)
 
 local FrontMap = {}
 
@@ -96,6 +97,7 @@ function FrontMap.start()
 					entry = make(front)
 					drawn[front.id] = entry
 				end
+				entry.container.Visible = Layers.get("fronts")
 
 				local c0 = front.normal * front.d
 				local transparency = 0.15 + 0.75 * (1 - front.fade)

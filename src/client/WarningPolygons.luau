@@ -5,6 +5,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local WarningInfo = require(Shared:WaitForChild("WarningInfo"))
 local WorldGen = require(Shared:WaitForChild("WorldGen"))
 local Minimap = require(script.Parent.Minimap)
+local Layers = require(script.Parent.MapLayers)
 
 local WarningPolygons = {}
 
@@ -74,7 +75,7 @@ local function draw(content: Frame, warning, info)
 			local strip = Instance.new("Frame")
 			strip.AnchorPoint = Vector2.new(0.5, 0.5)
 			strip.Position = UDim2.fromScale((x + half) / size, (z + half) / size)
-			strip.Size = UDim2.fromScale((hi - lo) / size, sliceLength * 1.25 / size)
+			strip.Size = UDim2.new((hi - lo) / size, 2, sliceLength * 1.4 / size, 0)
 			strip.Rotation = angle
 			strip.BackgroundColor3 = info.color
 			strip.BackgroundTransparency = info.fill
@@ -94,7 +95,7 @@ local function draw(content: Frame, warning, info)
 		local line = Instance.new("Frame")
 		line.AnchorPoint = Vector2.new(0.5, 0.5)
 		line.Position = UDim2.fromScale(((ax + bx) / 2 + half) / size, ((az + bz) / 2 + half) / size)
-		line.Size = UDim2.new(math.sqrt(dx * dx + dz * dz) / size, 0, 0, info.thickness)
+		line.Size = UDim2.new(math.sqrt(dx * dx + dz * dz) / size, info.thickness, 0, info.thickness)
 		line.Rotation = math.deg(math.atan2(dz, dx))
 		line.BackgroundColor3 = info.color
 		line.BorderSizePixel = 0
@@ -117,6 +118,11 @@ function WarningPolygons.start()
 
 		RunService.RenderStepped:Connect(function(dt)
 			local now = workspace:GetServerTimeNow()
+
+			local layerOn = Layers.get("warnings")
+			for _, entry in drawn do
+				entry.container.Visible = layerOn
+			end
 
 			timer += dt
 			if timer >= 1 / REFRESH then

@@ -6,6 +6,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local WorldGen = require(Shared:WaitForChild("WorldGen"))
 local MapData = require(script.Parent.MapData)
 local Minimap = require(script.Parent.Minimap)
+local Layers = require(script.Parent.MapLayers)
 
 local BalloonMap = {}
 
@@ -127,6 +128,8 @@ function BalloonMap.start()
 				buildIcons()
 			end
 
+			for _, icon in icons do icon.Visible = Layers.get("stations") end
+
 			-- Look for balloons (and the stations' amber "balloon aloft" state) a few times a second
 			scanTimer += dt
 			if scanTimer >= SCAN_EVERY then
@@ -158,6 +161,8 @@ function BalloonMap.start()
 					local launch = model:GetAttribute("Launch") or pos
 					local dx, dz = pos.X - launch.X, pos.Z - launch.Z
 
+					entry.dot.Visible = Layers.get("balloons")
+					entry.line.Visible = Layers.get("balloons")
 					entry.dot.Position = at(pos.X, pos.Z)
 					entry.line.Position = at((pos.X + launch.X) / 2, (pos.Z + launch.Z) / 2)
 					entry.line.Size = UDim2.new(math.sqrt(dx * dx + dz * dz) / size, 0, 0, 2)

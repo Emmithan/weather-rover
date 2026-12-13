@@ -197,6 +197,12 @@ local function handle(s)
 		st = { flags = {}, tornadoGone = 0, onGroundTime = 0, svrWait = 0 }
 		states[s.id] = st
 	end
+	-- Watches and statements end as soon as the storm is past its peak (this has to come before the early return)
+	if s.phase == "fading" or s.intensity <= 0.03 then
+		for _, kind in { "tornadoWatch", "svrWatch", "sps" } do
+			finish(kind, s.id, "cancelled", WHY.weakening)
+		end
+	end
 	if s.intensity <= 0.03 then
 		return
 	end
@@ -204,12 +210,6 @@ local function handle(s)
 	local speed = info.speed * GlobalWind.factor()
 	local R, S = s.radius, s.stretch
 	local L = R * S
-
-	if s.phase == "fading" then
-		for _, kind in { "tornadoWatch", "svrWatch", "sps" } do
-			finish(kind, s.id, "cancelled", WHY.weakening)
-		end
-	end
 
 	if info.severe then
 		local scenario = s.scenario or DEFAULT_SCENARIO

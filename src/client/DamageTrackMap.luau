@@ -6,6 +6,7 @@ local DamageTracks = require(Shared:WaitForChild("DamageTracks"))
 local EFScale = require(Shared:WaitForChild("EFScale"))
 local WorldGen = require(Shared:WaitForChild("WorldGen"))
 local Minimap = require(script.Parent.Minimap)
+local Layers = require(script.Parent.MapLayers)
 
 local DamageTrackMap = {}
 
@@ -161,6 +162,8 @@ function DamageTrackMap.start()
 					entry.key = key
 					drawn[track.id] = entry
 				end
+
+				entry.container.Visible = Layers.get("paths")
 
 				-- Fade the line out as the path runs out
 				local remaining = DamageTracks.remaining(track)
